@@ -23,7 +23,7 @@ import java.util.Locale;
  */
 public final class JunctionListScreen extends Screen {
 
-    private static final String PREFIX = "config.iceys-horse-lane-assist.junctions.";
+    private static final String PREFIX = "config.lane-assist-for-icys-better-horses.junctions.";
     private static final int WHITE = 0xFFFFFFFF;
     private static final int GREY = 0xFFA0A0A0;
     private static final int GREEN = 0xFF8CE28C;
@@ -68,7 +68,7 @@ public final class JunctionListScreen extends Screen {
         List<LaneAssistConfig.JunctionMark> marks = marks();
         int available = Math.max(ROW_HEIGHT, footerY - 16 - rowsTop);
         visibleCount = Math.max(1, available / ROW_HEIGHT);
-        scrollOffset = Mth.clamp(scrollOffset, 0, Math.max(0, marks.size() - visibleCount));
+        scrollOffset = Math.clamp(scrollOffset, 0, Math.max(0, marks.size() - visibleCount));
 
         int end = Math.min(marks.size(), scrollOffset + visibleCount);
         int y = rowsTop;
@@ -138,7 +138,7 @@ public final class JunctionListScreen extends Screen {
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
         int max = Math.max(0, marks().size() - visibleCount);
         if (max > 0 && scrollY != 0.0D) {
-            int next = Mth.clamp(scrollOffset + (scrollY > 0.0D ? -1 : 1), 0, max);
+            int next = Math.clamp(scrollOffset + (scrollY > 0.0D ? -1 : 1), 0, max);
             if (next != scrollOffset) {
                 scrollOffset = next;
                 rebuildWidgets();

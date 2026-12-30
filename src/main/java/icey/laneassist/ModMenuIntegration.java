@@ -11,6 +11,6 @@ public final class ModMenuIntegration implements ModMenuApi {
 
     @Override
     public ConfigScreenFactory<?> getModConfigScreenFactory() {
-        return IceysHorseLaneAssistConfigScreen::new;
+        return LaneAssistForIcysConfigScreen::new;
     }
 }

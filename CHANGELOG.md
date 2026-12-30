@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.0.0
+
+- **Renamed to Lane Assist for Icy's Better Horses** (repository, mod id, jar and config file). Your old config -
+  settings, saved junctions and custom road blocks - is migrated automatically on first launch; keybinds reset
+  to defaults (L / J). Historical entries below keep the old name where they describe past releases.
+- Persistent toggle (new `togglePersistent`, default on): lane assist stays armed when you dismount. Remount
+  (gear at halt, as usual) and selecting a gear re-engages automatically; the toggle key also works while off
+  the horse. Session only - it does not persist across game restarts. Turn it off for the classic behavior.
+- Keeps driving behind the pause menu in multiplayer (like chat/inventory, the pause screen is passive now).
+  Singleplayer pause still freezes the world itself, unchanged.
+- HUD badge shows the current gait gear while steering (for example `Active` / `Trot` / `Gallop capped`).
+- Compatibility: compiled and verified against Icy's Better Horses **2.5.1** (the APIs used are unchanged from
+  2.1.8, so `>=2.1.8` in `fabric.mod.json` still holds and both versions work). Separate jars per Minecraft
+  version: the main jar for **26.3**, `lane-assist-for-icys-better-horses-1.0.0-mc26.4.jar` for **26.4/26.4.1**.
+- Internal `Mth.clamp` uses replaced with `Math.clamp` and the HUD element registration made dual-version safe
+  (supporting the 26.4 build without conditional code).
+
 ## 0.7.3
 
 - Road block selector (Mod Menu settings -> Lane Keeping -> **Road blocks**):
@@ -121,7 +138,7 @@
     gallop immediately drops the horse one gear to canter and shows
     `Max Speed not allowed with Dangerous Mode off`.
   - Turn Dangerous Mode on to allow gallop while lane assist is armed.
-- Mod Menu settings screen (`ModMenuIntegration` + `IceysHorseLaneAssistConfigScreen`):
+- Mod Menu settings screen (`ModMenuIntegration` + `LaneAssistForIcysConfigScreen`):
   - Optional [Mod Menu](https://modrinth.com/mod/modmenu) integration; Mod Menu is compile-only and not
     bundled, and the screen uses vanilla widgets only (no Cloth Config).
   - Tabbed categories: Overview (Dangerous Mode, intersections, cruise requirement), Junctions, Lane Keeping,
@@ -194,14 +211,14 @@
 
 ## 0.1.1
 
-- Fixed lane detection on multiplayer servers: `minecraft:dirt_path` is now recognised directly, because a client-only mod's block tag is not available on a server. The `#iceys-horse-lane-assist:path_blocks` tag still works as an extension (singleplayer/modpacks).
+- Fixed lane detection on multiplayer servers: `minecraft:dirt_path` is now recognised directly, because a client-only mod's block tag is not available on a server. The `#lane-assist-for-icys-better-horses:path_blocks` tag still works as an extension (singleplayer/modpacks).
 - Added action bar feedback when lane assist locks on and when the path is lost.
 - Added `debugLog` config option: logs gait, traced chain, target point and yaw error once a second while engaged.
 - The steering hook logs when it activates and on its first steering override, to make troubleshooting possible from `latest.log`.
 
 ## 0.1.0 - first release
 
-- Lane keeping on path blocks (`#iceys-horse-lane-assist:path_blocks`, default `minecraft:dirt_path`).
+- Lane keeping on path blocks (`#lane-assist-for-icys-better-horses:path_blocks`, default `minecraft:dirt_path`).
 - Greedy lane tracing with junction straight-preference, +/-1 block slopes, and gap bridging.
 - Cross-section centring for wide roads.
 - Speed-aware steering with per-gait turn limits (walk 10/7/5/3.5 deg per tick).

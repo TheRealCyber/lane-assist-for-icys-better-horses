@@ -1,4 +1,4 @@
-# Icey's Horse Lane Assist
+# Lane Assist for Icy's Better Horses
 
 A client-side Fabric add-on for **[Icy's Better Horses](https://github.com/Icywhenhot/Icy-s-Better-Horses)**.
 
@@ -7,7 +7,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 ## Links
 
 - Original mod: [Icy's Better Horses on GitHub](https://github.com/Icywhenhot/Icy-s-Better-Horses) · [Modrinth](https://modrinth.com/mod/icys-better-horses) · [CurseForge](https://www.curseforge.com/minecraft/mc-mods/icys-better-horses)
-- This add-on: [GitHub](https://github.com/TheRealCyber/iceys-horse-lane-assist)
+- This add-on: [GitHub](https://github.com/TheRealCyber/lane-assist-for-icys-better-horses)
 
 > This is an unofficial add-on. It is not affiliated with or endorsed by Icywhenhot.
 
@@ -24,8 +24,8 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 - **Dangerous Mode (off by default)** - while lane assist is armed, gallop (the top gear) is not allowed. Shifting to gallop drops the horse to canter automatically and shows `Max Speed not allowed with Dangerous Mode off`. Turn Dangerous Mode on in the settings screen to allow gallop again.
 - **Manual W/A/S/D yield** - pressing `W`, `A`, `S` or `D` while lane assist is steering hands control straight back to you (`Manual control - lane assist yielded`), restores your gear and keeps lane assist armed. Release the keys and it re-engages once a lane is caught. An approach/commit junction is marked resolved when you take over, so it does not immediately grab the reins again.
 - **Gear speed cap for manual riding** - with `capManualSpeedToGear` on (default), manual `W/A/S/D` riding never exceeds the speed of the last selected gait gear: if you picked canter, holding `W` stays at canter instead of full vanilla speed - and the walk-cycle animation matches the capped gait instead of galloping in place. Works whether lane assist is armed or off (Gears tab).
-- **Keeps driving with chat/inventory open** - opening chat or your inventory no longer stops lane following; the horse keeps going while you type or manage items (keys typed into those screens are ignored). Other screens still pause steering.
-- **HUD state badge** - a small badge next to the hotbar shows the lane assist state: `Armed` when ready, `Active` (green) while actually steering, `Manual` after a yield, `Gallop` (green) at max gear, `Gallop capped` with Dangerous Mode off, or `Capped - canter` while manual speed is capped with lane assist off. Toggle in the Feedback tab.
+- **Keeps driving with chat/inventory/pause open** - opening chat, your inventory, or (in multiplayer) the Esc pause menu no longer stops lane following; the horse keeps going while you type or manage items (keys typed into those screens are ignored). Other screens still pause steering. In singleplayer, pausing freezes the world itself as usual.
+- **HUD state badge** - a small badge next to the hotbar shows the lane assist state: `Armed` when ready, `Active` (green) while actually steering - with the current gear below it (e.g. `Trot`, `Gallop capped`) - `Manual` after a yield, `Gallop` (green) at max gear, or `Capped - canter` while manual speed is capped with lane assist off. Toggle in the Feedback tab.
 - **Settings screen** - with [Mod Menu](https://modrinth.com/mod/modmenu) installed, all options are available in a tabbed config screen (Overview, Junctions, Lane Keeping, Gears, Feedback). Every setting's title is always visible, a search box filters across all tabs, **Reset Tab** resets just one category, **Copy last scan** copies the latest junction scan line, and **Clear saved junctions** removes remembered junctions. Done saves, Cancel/Esc reverts.
 - **Speed-aware steering** - the turn rate is capped per gait, so a walk can pivot tightly and a gallop takes a wide line.
 - **Automatic gear-down in bends** - sharp turns shift the gait down for you (visible in the gait HUD), and the gear comes back once the road straightens.
@@ -36,7 +36,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 
 | | |
 |---|---|
-| Minecraft | **26.3** (primary), **26.4 / 26.4.1** (supported) |
+| Minecraft | **26.3** (main jar) or **26.4 / 26.4.1** (`-mc26.4` jar) |
 | Loader | Fabric Loader **0.19.5+** |
 | Java | **25+** |
 | Required | Fabric API, [Icy's Better Horses](https://modrinth.com/mod/icys-better-horses) **2.1.8+**, Icy's Lib |
@@ -55,19 +55,20 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 | `L` (rebindable) | Arm / disarm lane assist |
 | `J` (rebindable) | Remember the current/nearby junction; press again to cycle which arm it takes |
 
-While armed, lane assist engages by itself when the horse is cruising on a path. Pressing `W`, `A`, `S` or `D` while it is steering immediately hands control back to you and restores your gear; releasing the keys lets armed lane assist re-engage once a lane is caught. Pressing `L` disarms it. With lane assist off, `capManualSpeedToGear` still caps manual `W/A/S/D` speed to the last selected gait gear. In manual mode at an intersection the horse keeps walking at walk gear while you steer onto a road (`S` brakes/backs up rather than cancelling, and `L` disarms and restores your previous gear). Choosing trot or a higher gear during manual mode also counts as taking over.
+While armed, lane assist engages by itself when the horse is cruising on a path. Pressing `W`, `A`, `S` or `D` while it is steering immediately hands control back to you and restores your gear; releasing the keys lets armed lane assist re-engage once a lane is caught. Pressing `L` disarms it. With **Remember armed state** on (default), lane assist stays armed when you dismount: remount at halt, select a gear, and it re-engages by itself - and the toggle key works off-horse too. With lane assist off, `capManualSpeedToGear` still caps manual `W/A/S/D` speed to the last selected gait gear. In manual mode at an intersection the horse keeps walking at walk gear while you steer onto a road (`S` brakes/backs up rather than cancelling, and `L` disarms and restores your previous gear). Choosing trot or a higher gear during manual mode also counts as taking over.
 
 Press `J` when a junction is being scanned (or within about 32 blocks of the last scan) to save it as always straight. Press `J` again at the same junction to cycle the decision through the scanned arms' headings (the action bar shows e.g. `Junction decision: take yaw -146°`), and once more to return to always straight. At a remembered junction lane assist takes that arm regardless of arm length, ties or open ends. Saved junctions are stored in the config's `straightJunctions` list, marked with particles nearby while riding, and can be viewed, changed or removed individually on the **Saved junctions** screen (Junctions tab) - or all cleared there. If both lane-assist keys are bound to the same physical key, the toggle wins and no remember attempt is made.
 
 ## Configuration
 
-With Mod Menu installed, open the mod list and click the settings button next to Icey's Horse Lane Assist. Otherwise edit
-`config/iceys-horse-lane-assist.json` (or use the settings screen once to write a fresh file with every key):
+With Mod Menu installed, open the mod list and click the settings button next to Lane Assist for Icy's Better Horses. Otherwise edit
+`config/lane-assist-for-icys-better-horses.json` (or use the settings screen once to write a fresh file with every key):
 
 | Option | Default | Meaning |
 |---|---|---|
 | `dangerousMode` | `false` | Allow gallop (top gear) while lane assist is armed; off blocks it and drops to canter |
 | `requireCruise` | `true` | Only steer while a gait gear is selected |
+| `togglePersistent` | `true` | Stay armed across dismounts (session only); re-engages when a gear is selected after remounting |
 | `lookaheadBlocks` | `4` | How far ahead the horse aims |
 | `scanLengthBlocks` | `12` | How far the path is traced each tick |
 | `pathGraceTicks` | `15` | Ticks the horse may leave the path before releasing |
@@ -103,7 +104,7 @@ The last junction scan line is always kept in memory for the Feedback tab's **Co
 `debugLog` is off. Saved junctions live in the same JSON under `straightJunctions`.
 
 What counts as a path is data-driven through the block tag
-`#iceys-horse-lane-assist:path_blocks` (default: `minecraft:dirt_path`). Modpacks and other mods can add
+`#lane-assist-for-icys-better-horses:path_blocks` (default: `minecraft:dirt_path`). Modpacks and other mods can add
 blocks to it, for example:
 
 ```json

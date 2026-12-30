@@ -1,6 +1,6 @@
 package icey.laneassist.path;
 
-import icey.laneassist.IceysHorseLaneAssist;
+import icey.laneassist.LaneAssistForIcys;
 import icey.laneassist.LaneAssistConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -38,7 +38,7 @@ public final class PathProbe {
     }
 
     public static final TagKey<Block> PATH_BLOCKS = TagKey.create(Registries.BLOCK,
-            Identifier.fromNamespaceAndPath(IceysHorseLaneAssist.MOD_ID, "path_blocks"));
+            Identifier.fromNamespaceAndPath(LaneAssistForIcys.MOD_ID, "path_blocks"));
 
     private static final double[] SAMPLES = {0.0D, 0.6D, -0.6D};
 

@@ -19,6 +19,9 @@ public final class LaneAssistConfig {
 
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir()
+            .resolve("lane-assist-for-icys-better-horses.json");
+    /** Pre-1.0.0 config location (mod id before the rename); migrated on first load. */
+    private static final Path OLD_FILE = FabricLoader.getInstance().getConfigDir()
             .resolve("iceys-horse-lane-assist.json");
 
     private static Data data = new Data();
@@ -31,6 +34,11 @@ public final class LaneAssistConfig {
 
     public static void load() {
         try {
+            if (!Files.exists(FILE) && Files.exists(OLD_FILE)) {
+                Files.createDirectories(FILE.getParent());
+                Files.copy(OLD_FILE, FILE);
+                LaneAssistForIcys.LOGGER.info("Migrated config {} -> {}", OLD_FILE, FILE);
+            }
             if (Files.exists(FILE)) {
                 try (Reader reader = Files.newBufferedReader(FILE)) {
                     Data loaded = GSON.fromJson(reader, Data.class);
@@ -51,7 +59,7 @@ public final class LaneAssistConfig {
                 save();
             }
         } catch (Exception exception) {
-            IceysHorseLaneAssist.LOGGER.warn("Could not read {}, using defaults", FILE, exception);
+            LaneAssistForIcys.LOGGER.warn("Could not read {}, using defaults", FILE, exception);
         }
     }
 
@@ -62,7 +70,7 @@ public final class LaneAssistConfig {
                 GSON.toJson(data, writer);
             }
         } catch (Exception exception) {
-            IceysHorseLaneAssist.LOGGER.warn("Could not write {}", FILE, exception);
+            LaneAssistForIcys.LOGGER.warn("Could not write {}", FILE, exception);
         }
     }
 
@@ -193,6 +201,12 @@ public final class LaneAssistConfig {
 
         /** Only steer while a gait gear is selected (the cruise control is on). */
         public boolean requireCruise = true;
+
+        /**
+         * Stay armed across dismounts (session only): remounting starts armed at
+         * halt and lane assist re-engages as soon as a gear is selected again.
+         */
+        public boolean togglePersistent = true;
 
         /** How many path blocks ahead the horse aims for. */
         public int lookaheadBlocks = 4;

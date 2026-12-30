@@ -3,8 +3,10 @@ package icey.laneassist;
 import icy.betterhorses.net.BhGears;
 import icy.betterhorses.net.BhHorseKind;
 import icy.betterhorses.net.IHorseData;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -21,7 +23,7 @@ import net.minecraft.world.entity.animal.equine.AbstractHorse;
 public final class LaneAssistHud {
 
     private static final Identifier ID = Identifier.fromNamespaceAndPath(
-            IceysHorseLaneAssist.MOD_ID, "lane_badge");
+            LaneAssistForIcys.MOD_ID, "lane_badge");
 
     private static final int GREEN = 0xFF8CE28C;
     private static final int WHITE = 0xFFE8E8E8;
@@ -33,8 +35,20 @@ public final class LaneAssistHud {
     private LaneAssistHud() {}
 
     public static void register() {
-        HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, ID,
-                (extractor, delta) -> render(extractor));
+        // Both extractRenderState overloads (no @Override): HudElement changed
+        // from (extractor, delta) on MC 26.3 to (extractor) on 26.4, and a
+        // class defining both compiles - and works - on either version. The
+        // version that is not the interface method is simply never called.
+        HudElement element = new HudElement() {
+            public void extractRenderState(GuiGraphicsExtractor extractor, DeltaTracker delta) {
+                render(extractor);
+            }
+
+            public void extractRenderState(GuiGraphicsExtractor extractor) {
+                render(extractor);
+            }
+        };
+        HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR, ID, element);
     }
 
     private static void render(GuiGraphicsExtractor extractor) {
@@ -68,56 +82,53 @@ public final class LaneAssistHud {
             return;
         }
 
-        Component first;
-        int firstColor;
-        Component second = null;
-        int secondColor = GOLD;
+        java.util.List<Component> lines = new java.util.ArrayList<>();
+        java.util.List<Integer> colors = new java.util.ArrayList<>();
         if (manual) {
-            first = Component.translatable("hud.iceys-horse-lane-assist.manual");
-            firstColor = GOLD;
+            addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.manual"), GOLD);
             if (capActive) {
-                second = cappedGear(capGear);
+                addLine(lines, colors, cappedGear(capGear), GOLD);
             } else if (topSelected && keysDown) {
-                second = Component.translatable("hud.iceys-horse-lane-assist.gallop");
-                secondColor = GREEN;
+                addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.gallop"), GREEN);
             } else {
-                second = Component.translatable("hud.iceys-horse-lane-assist.off");
-                secondColor = GREY;
+                addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.off"), GREY);
             }
         } else if (steering) {
-            first = Component.translatable("hud.iceys-horse-lane-assist.active");
-            firstColor = GREEN;
+            addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.active"), GREEN);
             if (topSelected) {
-                second = Component.translatable("hud.iceys-horse-lane-assist.gallop");
-                secondColor = GREEN;
-            } else if (!cfg.dangerousMode) {
-                second = Component.translatable("hud.iceys-horse-lane-assist.gallop_blocked");
+                addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.gallop"), GREEN);
+            } else {
+                // Current gait gear while steering (e.g. Active / Trot).
+                addLine(lines, colors, gearName(gaitGear), WHITE);
+                if (!cfg.dangerousMode) {
+                    addLine(lines, colors,
+                            Component.translatable("hud.lane-assist-for-icys-better-horses.gallop_blocked"), GOLD);
+                }
             }
         } else if (armed) {
-            first = Component.translatable("hud.iceys-horse-lane-assist.armed");
-            firstColor = WHITE;
+            addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.armed"), WHITE);
             if (topSelected) {
-                second = Component.translatable("hud.iceys-horse-lane-assist.gallop");
-                secondColor = GREEN;
+                addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.gallop"), GREEN);
             } else if (!cfg.dangerousMode) {
-                second = Component.translatable("hud.iceys-horse-lane-assist.gallop_blocked");
+                addLine(lines, colors,
+                        Component.translatable("hud.lane-assist-for-icys-better-horses.gallop_blocked"), GOLD);
             }
         } else if (capActive) {
             // Lane assist is off, but manual W/A/S/D speed is being capped to
             // the last selected gear.
-            first = cappedGear(capGear);
-            firstColor = GOLD;
+            addLine(lines, colors, cappedGear(capGear), GOLD);
         } else {
-            first = Component.translatable("hud.iceys-horse-lane-assist.gallop");
-            firstColor = GREEN;
+            addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.gallop"), GREEN);
         }
 
         Font font = mc.font;
-        int firstWidth = font.width(first);
-        int secondWidth = second == null ? 0 : font.width(second);
-        int boxWidth = Math.max(firstWidth, secondWidth) + 10;
+        int boxWidth = 0;
+        for (Component line : lines) {
+            boxWidth = Math.max(boxWidth, font.width(line));
+        }
+        boxWidth += 10;
         int lineHeight = 10;
-        int boxHeight = (second == null ? lineHeight : lineHeight * 2) + 4;
+        int boxHeight = lines.size() * lineHeight + 4;
 
         int guiWidth = extractor.guiWidth();
         int hotbarLeft = guiWidth / 2 - 91;
@@ -137,17 +148,25 @@ public final class LaneAssistHud {
 
         extractor.fill(x - 1, y - 1, x + boxWidth + 1, y + boxHeight + 1, BORDER);
         extractor.fill(x, y, x + boxWidth, y + boxHeight, BACKGROUND);
-        int accent = firstColor == GREEN || secondColor == GREEN ? GREEN : GOLD;
+        int accent = colors.contains(GREEN) ? GREEN : GOLD;
         extractor.fill(x, y, x + 2, y + boxHeight, accent);
-        extractor.text(font, first, x + 6, y + 2, firstColor, true);
-        if (second != null) {
-            extractor.text(font, second, x + 6, y + 2 + lineHeight, secondColor, true);
+        for (int i = 0; i < lines.size(); i++) {
+            extractor.text(font, lines.get(i), x + 6, y + 2 + i * lineHeight, colors.get(i), true);
         }
     }
 
+    private static void addLine(java.util.List<Component> lines, java.util.List<Integer> colors,
+                                Component text, int color) {
+        lines.add(text);
+        colors.add(color);
+    }
+
+    private static Component gearName(int gear) {
+        return Component.translatable("message.icys-better-horses.gait."
+                + GaitPolicy.gaitName(gear));
+    }
+
     private static Component cappedGear(int gear) {
-        return Component.translatable("hud.iceys-horse-lane-assist.capped_gear",
-                Component.translatable("message.icys-better-horses.gait."
-                        + GaitPolicy.gaitName(gear)));
+        return Component.translatable("hud.lane-assist-for-icys-better-horses.capped_gear", gearName(gear));
     }
 }

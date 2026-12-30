@@ -9,7 +9,7 @@ only has to steer - the server accepts the resulting vehicle movement.
 |---|---|
 | `LaneAssistController` | Per-tick state machine: arming, path probing, approach/commit/manual phases, W/A/S/D yield, junction memory, gear management, Dangerous Mode cap, messages, last-scan capture |
 | `GaitPolicy` | Pure gear rules for Dangerous Mode and the manual speed cap (unit tested) |
-| `path.PathProbe` | Finds path blocks under/around the horse (block tag `#iceys-horse-lane-assist:path_blocks`) |
+| `path.PathProbe` | Finds path blocks under/around the horse (block tag `#lane-assist-for-icys-better-horses:path_blocks`) |
 | `path.LanePath` | Pure lane tracing and target selection (unit tested) |
 | `path.IntersectionScanner` | Pure junction detection, obstacle-split arm merging, longest-road search and remembered-straight override (unit tested) |
 | `path.ManualPathPolicy` | Pure rules for when manual riding counts as a chosen road (unit tested) |
@@ -18,8 +18,8 @@ only has to steer - the server accepts the resulting vehicle movement.
 | `mixin.AbstractHorseSpeedMixin` | Caps `AbstractHorse.getRiddenSpeed` to the last selected gait gear for manual W/A/S/D riding (`require = 0`) |
 | `mixin.BhGaitAnimationMixin` | Restores the selected gait gear in Better Horses' animation render state while manually riding with the speed cap on, so the walk cycle matches the capped speed (`require = 0`) |
 | `LaneAssistHud` | Fabric API HUD element after the hotbar: Armed / Active / Manual / Gallop / Capped - canter badge |
-| `IceysHorseLaneAssistClient` | Key mappings (`L` toggle, `J` remember junction), HUD registration and client tick hook |
-| `ModMenuIntegration` / `IceysHorseLaneAssistConfigScreen` | Optional Mod Menu entrypoint and the vanilla-widget settings screen (visible titles, search, Reset Tab, copy last scan, clear junctions) |
+| `LaneAssistForIcysClient` | Key mappings (`L` toggle, `J` remember junction), HUD registration and client tick hook |
+| `ModMenuIntegration` / `LaneAssistForIcysConfigScreen` | Optional Mod Menu entrypoint and the vanilla-widget settings screen (visible titles, search, Reset Tab, copy last scan, clear junctions) |
 | `JunctionListScreen` | Saved-junctions list opened from the settings screen: view each junction's decision, change it, or remove it |
 
 ## Engagement
@@ -27,6 +27,9 @@ only has to steer - the server accepts the resulting vehicle movement.
 - `L` toggles *armed*. `J` remembers the current/nearby junction as "always go straight"; pressing it again
   cycles that junction's decision through the scanned arms' headings and back to straight. If both keys are
   bound to the same physical key, the toggle wins and no remember attempt is made.
+- With `togglePersistent` (default on), *armed* survives dismounts, horse changes and world changes within
+  the session: `reset()` keeps it, the toggle key works while off the horse, and remounting re-engages as soon
+  as a gear is selected (Better Horses starts each horse at halt). Session only - not saved across restarts.
 - While armed, lane assist engages when:
   - you are riding a horse managed by Icy's Better Horses,
   - no screen is open, free look is not held, no movement key is held, you are not braking,
@@ -37,9 +40,11 @@ only has to steer - the server accepts the resulting vehicle movement.
   assist yielded`), restores the remembered gear, marks an in-progress approach/commit junction resolved, and
   leaves lane assist armed; releasing the keys lets it re-engage once a lane is caught. Manual junction mode
   has its own rules (see [Intersections](#intersections)).
-- Chat and the inventory screens are *passive*: lane following (including rolling manual mode) simply
-  continues while they are open - the player inventory, the horse/mount inventory the inventory key opens
-  while riding (`AbstractMountInventoryScreen`), and the creative inventory. Toggle/remember keys and the
+- Chat, the inventory screens and the pause menu are *passive*: lane following (including rolling manual
+  mode) simply continues while they are open - the player inventory, the horse/mount inventory the inventory
+  key opens while riding (`AbstractMountInventoryScreen`), the creative inventory, and `PauseScreen` (in
+  multiplayer the world keeps ticking behind it; in singleplayer pausing freezes the world and no client
+  ticks run, so nothing changes there). Toggle/remember keys and the
   movement-key yield are ignored while any screen is open, so typing in chat cannot disarm lane assist or hand
   control back. Every other screen still pauses steering as before.
 - While armed, the top gear (gallop) is checked every tick. With `dangerousMode` off (the default), a gait at
@@ -52,7 +57,7 @@ Horses input, because Better Horses forces forward input while geared.
 
 ## Path probing
 
-Path blocks are recognised through the `#iceys-horse-lane-assist:path_blocks` block tag, so datapacks and other
+Path blocks are recognised through the `#lane-assist-for-icys-better-horses:path_blocks` block tag, so datapacks and other
 mods can extend what counts as a lane (default: `minecraft:dirt_path`). Riders can also pick their own road
 blocks in the settings screen (Lane Keeping -> Road Blocks): additions go to `extraPathBlocks` and count as
 path, exclusions go to `excludedPathBlocks` and never count, whatever the tag says. `PathProbe` resolves both
@@ -251,8 +256,10 @@ follows the (capped) forward speed as usual. `require = 0`, same gate as the spe
 `LaneAssistHud` registers a Fabric API HUD element after `VanillaHudElements.HOTBAR`. While riding a Better
 Horses horse it shows a compact badge to the right of the hotbar (or left/above when space is tight):
 
-- `Armed` (white) when armed but not steering, `Active` (green) while actually steering along the lane - both
-  with `Gallop capped` below while Dangerous Mode is off, or `Gallop` (green) when the top gear is selected;
+- `Armed` (white) when armed but not steering (with `Gallop capped` below while Dangerous Mode is off, or
+  `Gallop` in green at max gear);
+- `Active` (green) while actually steering, with the current gait gear below it (for example `Trot`, or
+  `Gallop capped` underneath while Dangerous Mode is off; at max gear the gear line is `Gallop` in green);
 - `Manual` (with `Auto steering off` below, or `Capped - canter` while manual `W/A/S/D` speed is capped, or
   `Gallop` at max gear);
 - `Capped - canter` (and other gait names) when lane assist is off but the manual speed cap is active while
@@ -270,9 +277,10 @@ Disable it with `showHudBadge: false`.
 - The junction scanner reads only loaded chunks on the client. Roads that run past the scan limit or into an
   unloaded chunk are treated as unknown rather than guessed, which is why those junctions hand over to rolling
   manual mode instead of guessing.
-- In manual mode the horse keeps walking at walk gear; it does not stop on its own. Chat and the inventory
-  screens no longer pause it (lane following continues while they are open) - use free look or another
-  screen to pause the game-side steering, select another gait gear to take over, or press `L` to disarm.
+- In manual mode the horse keeps walking at walk gear; it does not stop on its own. Chat, the inventory
+  screens and (in multiplayer) the pause menu no longer pause it (lane following continues while they are
+  open) - use free look or another screen to pause the game-side steering, select another gait gear to take
+  over, or press `L` to disarm.
 - The settings screen only appears when Mod Menu is installed. Without it, edit the JSON config file; it is
   re-read on startup (the settings screen is the quickest way to write a fresh file with every key).
 - If Icy's Better Horses or vanilla renames a method a mixin targets, the steering, speed cap or gait

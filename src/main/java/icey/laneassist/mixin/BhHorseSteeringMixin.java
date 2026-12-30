@@ -1,6 +1,6 @@
 package icey.laneassist.mixin;
 
-import icey.laneassist.IceysHorseLaneAssist;
+import icey.laneassist.LaneAssistForIcys;
 import icey.laneassist.LaneAssistController;
 import icy.betterhorses.net.BhHorseSteering;
 import icy.betterhorses.net.IHorseData;
@@ -33,7 +33,7 @@ public abstract class BhHorseSteeringMixin {
                                                    CallbackInfoReturnable<Vec2> cir) {
         if (!laneAssist$hooked) {
             laneAssist$hooked = true;
-            IceysHorseLaneAssist.LOGGER.info("[lane] steering hook is active");
+            LaneAssistForIcys.LOGGER.info("[lane] steering hook is active");
         }
         if (!horse.level().isClientSide() || data.bh_isFreeLook()) {
             return;
@@ -42,7 +42,7 @@ public abstract class BhHorseSteeringMixin {
         if (yaw != null) {
             if (!laneAssist$steered) {
                 laneAssist$steered = true;
-                IceysHorseLaneAssist.LOGGER.info("[lane] first steering override: yaw={}", yaw);
+                LaneAssistForIcys.LOGGER.info("[lane] first steering override: yaw={}", yaw);
             }
             cir.setReturnValue(new Vec2(0.0F, yaw));
         }

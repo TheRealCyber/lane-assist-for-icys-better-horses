@@ -11,6 +11,7 @@ import icey.laneassist.path.ManualPathPolicy;
 import icey.laneassist.path.PathProbe;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractMountInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -129,11 +130,11 @@ public final class LaneAssistController {
 
     public void tick(Minecraft mc) {
         boolean toggled = false;
-        while (IceysHorseLaneAssistClient.LANE_KEY.consumeClick()) {
+        while (LaneAssistForIcysClient.LANE_KEY.consumeClick()) {
             toggled = true;
         }
         boolean rememberPressed = false;
-        while (IceysHorseLaneAssistClient.MEMORY_KEY.consumeClick()) {
+        while (LaneAssistForIcysClient.MEMORY_KEY.consumeClick()) {
             rememberPressed = true;
         }
         // Keys typed into an open screen (chat, inventory, ...) must not toggle
@@ -142,12 +143,13 @@ public final class LaneAssistController {
         if (mc.gui.screen() != null) {
             toggled = false;
             rememberPressed = false;
-        } else if (IceysHorseLaneAssistClient.LANE_KEY.same(IceysHorseLaneAssistClient.MEMORY_KEY)) {
+        } else if (LaneAssistForIcysClient.LANE_KEY.same(LaneAssistForIcysClient.MEMORY_KEY)) {
             rememberPressed = false;
         }
 
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
+            handleOffHorseToggle(mc, toggled);
             reset();
             return;
         }
@@ -155,6 +157,7 @@ public final class LaneAssistController {
         Entity vehicle = player.getControlledVehicle();
         if (!(vehicle instanceof AbstractHorse horse) || !BhHorseKind.managed(horse)
                 || horse.getControllingPassenger() != player) {
+            handleOffHorseToggle(mc, toggled);
             reset();
             return;
         }
@@ -175,10 +178,10 @@ public final class LaneAssistController {
                 log("DISARM horse={} phase={} gait={}", horseId, phase, data.bh_getGaitGear());
                 disengage(horse, data, "toggle", true);
                 armed = false;
-                message(mc, "message.iceys-horse-lane-assist.disarmed");
+                message(mc, "message.lane-assist-for-icys-better-horses.disarmed");
             } else {
                 armed = true;
-                message(mc, "message.iceys-horse-lane-assist.armed");
+                message(mc, "message.lane-assist-for-icys-better-horses.armed");
                 log("ARM horse={}", horseId);
             }
         }
@@ -199,7 +202,7 @@ public final class LaneAssistController {
             }
             log("MAX_SPEED blocked with Dangerous Mode off fromGear={} toGear={}", before,
                     data.bh_getGaitGear());
-            message(mc, "message.iceys-horse-lane-assist.max_speed_blocked");
+            message(mc, "message.lane-assist-for-icys-better-horses.max_speed_blocked");
         }
 
         if (phase == Phase.MANUAL) {
@@ -228,7 +231,7 @@ public final class LaneAssistController {
                     riderControl = true;
                 }
                 if (announce) {
-                    message(mc, "message.iceys-horse-lane-assist.manual_control");
+                    message(mc, "message.lane-assist-for-icys-better-horses.manual_control");
                 }
             } else {
                 disengage(horse, data, "screen/free-look", true);
@@ -264,7 +267,7 @@ public final class LaneAssistController {
             boolean wasEngaged = engaged;
             disengage(horse, data, path == null ? "path lost" : "not cruising", true);
             if (wasEngaged) {
-                message(mc, "message.iceys-horse-lane-assist.lost");
+                message(mc, "message.lane-assist-for-icys-better-horses.lost");
             }
             return;
         }
@@ -332,7 +335,7 @@ public final class LaneAssistController {
             if (suppressLockedMessage) {
                 suppressLockedMessage = false;
             } else {
-                message(mc, "message.iceys-horse-lane-assist.locked");
+                message(mc, "message.lane-assist-for-icys-better-horses.locked");
             }
             log("ENGAGE horse={} gait={} path={} chain={}", horseId, gait, start.toShortString(), chain.size());
             lastMoveX = horse.getX();
@@ -376,7 +379,7 @@ public final class LaneAssistController {
             stillTicks = 0;
         } else if (++stillTicks > cfg.stuckReleaseTicks) {
             log("RELEASE stuck horse={} at={}", horseId, horse.blockPosition().toShortString());
-            message(mc, "message.iceys-horse-lane-assist.stuck");
+            message(mc, "message.lane-assist-for-icys-better-horses.stuck");
             disengage(horse, data, "stuck", true);
             return;
         }
@@ -421,7 +424,7 @@ public final class LaneAssistController {
         straightTicks = 0;
         stillTicks = 0;
         expectedGait = -1;
-        message(mc, "message.iceys-horse-lane-assist.manual_mode");
+        message(mc, "message.lane-assist-for-icys-better-horses.manual_mode");
         log("MANUAL begin at={} fromGear={} manualGear={} horse=({}, {}) dist={} reason={} arms={}",
                 shortPos(scan.junction().at()), resumeGear, data.bh_getGaitGear(),
                 fmt(horse.getX()), fmt(horse.getZ()),
@@ -568,7 +571,7 @@ public final class LaneAssistController {
             int gear = Math.max(0, resumeGear);
             log("MANUAL resume at={} junction={} dist={} chain={} gear={}",
                     shortPos(horse.blockPosition()), shortPos(at), fmt(distance), chainCells, gear);
-            message(mc, "message.iceys-horse-lane-assist.path_detected");
+            message(mc, "message.lane-assist-for-icys-better-horses.path_detected");
             markResolved(at);
             shiftTo(horse, data, gear);
             phase = Phase.NONE;
@@ -692,7 +695,11 @@ public final class LaneAssistController {
 
     private void reset() {
         horseId = NO_HORSE;
-        armed = false;
+        // Persistent toggle: stay armed across dismounts/horse changes (the
+        // gear starts at halt on the next mount; engagement waits for a gear).
+        if (!LaneAssistConfig.get().togglePersistent) {
+            armed = false;
+        }
         engaged = false;
         hasSteerYaw = false;
         graceTicks = 0;
@@ -731,7 +738,7 @@ public final class LaneAssistController {
                 scan.ambiguous() ? "MANUAL" : "PICK", scan.reason());
         lastScanLine = line;
         if (LaneAssistConfig.get().debugLog) {
-            IceysHorseLaneAssist.LOGGER.info("{}", line);
+            LaneAssistForIcys.LOGGER.info("{}", line);
         }
     }
 
@@ -749,7 +756,7 @@ public final class LaneAssistController {
     private void rememberJunction(Minecraft mc, AbstractHorse horse, LaneAssistConfig.Data cfg, Level level) {
         LanePath.GridPos target = resolveJunctionTarget(horse, cfg, level);
         if (target == null) {
-            message(mc, "message.iceys-horse-lane-assist.junction_none");
+            message(mc, "message.lane-assist-for-icys-better-horses.junction_none");
             log("REMEMBER no junction nearby horse=({}, {})", fmt(horse.getX()), fmt(horse.getZ()));
             return;
         }
@@ -764,8 +771,8 @@ public final class LaneAssistController {
         List<IntersectionScanner.Arm> arms = armsForTarget(horse, cfg, level, target);
         if (mark == null || arms.isEmpty()) {
             log("REMEMBER junction={} dimension={} existed={} arms=0", shortPos(target), dimension, existed);
-            message(mc, existed ? "message.iceys-horse-lane-assist.junction_already_saved"
-                    : "message.iceys-horse-lane-assist.junction_saved");
+            message(mc, existed ? "message.lane-assist-for-icys-better-horses.junction_already_saved"
+                    : "message.lane-assist-for-icys-better-horses.junction_saved");
             return;
         }
         // Cycle: straight -> arm 1 -> arm 2 -> ... -> straight.
@@ -788,9 +795,9 @@ public final class LaneAssistController {
         log("REMEMBER junction={} dimension={} existed={} preferredYaw={} arms={}",
                 shortPos(target), dimension, existed, next, arms.size());
         if (next == null) {
-            message(mc, "message.iceys-horse-lane-assist.junction_mode_straight");
+            message(mc, "message.lane-assist-for-icys-better-horses.junction_mode_straight");
         } else {
-            message(mc, "message.iceys-horse-lane-assist.junction_mode_yaw",
+            message(mc, "message.lane-assist-for-icys-better-horses.junction_mode_yaw",
                     String.format(java.util.Locale.ROOT, "%.0f", next.doubleValue()));
         }
     }
@@ -878,16 +885,31 @@ public final class LaneAssistController {
     }
 
     /**
-     * True for screens where lane following simply continues: chat and every
+     * True for screens where lane following simply continues: chat, every
      * inventory screen - including the horse/mount inventory that the
      * inventory key opens while riding (missing that one made the horse drive
-     * off straight ahead under cruise while its inventory was open).
+     * off straight ahead under cruise while its inventory was open) - and the
+     * pause menu. In multiplayer the world keeps ticking behind the pause
+     * menu, so following continues there too; in singleplayer the game is
+     * paused and no client ticks run at all, which is unchanged.
      */
     private static boolean isPassiveScreen(Minecraft mc) {
         return mc.gui.screen() instanceof ChatScreen
+                || mc.gui.screen() instanceof PauseScreen
                 || mc.gui.screen() instanceof InventoryScreen
                 || mc.gui.screen() instanceof AbstractMountInventoryScreen
                 || mc.gui.screen() instanceof CreativeModeInventoryScreen;
+    }
+
+    /** Toggle pressed while not riding: with persistent toggle, flip armed for the next mount. */
+    private void handleOffHorseToggle(Minecraft mc, boolean toggled) {
+        if (!toggled || !LaneAssistConfig.get().togglePersistent) {
+            return;
+        }
+        armed = !armed;
+        log("TOGGLE off-horse armed={}", armed);
+        message(mc, armed ? "message.lane-assist-for-icys-better-horses.armed"
+                : "message.lane-assist-for-icys-better-horses.disarmed");
     }
 
     /** Small particle markers over saved junctions near the horse (the visualise toggle). */
@@ -1074,7 +1096,7 @@ public final class LaneAssistController {
         if (!LaneAssistConfig.get().debugLog) {
             return;
         }
-        IceysHorseLaneAssist.LOGGER.info("[lane] " + format, args);
+        LaneAssistForIcys.LOGGER.info("[lane] " + format, args);
     }
 
     private static BlockPos block(LanePath.GridPos pos) {

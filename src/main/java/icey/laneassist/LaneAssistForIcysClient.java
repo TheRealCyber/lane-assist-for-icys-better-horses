@@ -7,7 +7,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
 
-public final class IceysHorseLaneAssistClient implements ClientModInitializer {
+public final class LaneAssistForIcysClient implements ClientModInitializer {
 
     public static KeyMapping LANE_KEY;
     public static KeyMapping MEMORY_KEY;
@@ -15,16 +15,16 @@ public final class IceysHorseLaneAssistClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         KeyMapping.Category category = KeyMapping.Category.register(
-                Identifier.fromNamespaceAndPath(IceysHorseLaneAssist.MOD_ID, "general"));
+                Identifier.fromNamespaceAndPath(LaneAssistForIcys.MOD_ID, "general"));
 
         LANE_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.iceys-horse-lane-assist.toggle",
+                "key.lane-assist-for-icys-better-horses.toggle",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_L,
                 category));
 
         MEMORY_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
-                "key.iceys-horse-lane-assist.remember_junction",
+                "key.lane-assist-for-icys-better-horses.remember_junction",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_J,
                 category));

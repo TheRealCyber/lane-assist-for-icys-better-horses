@@ -30,9 +30,9 @@ import java.util.function.Consumer;
  * draft copy of the config: Done applies and saves it, Cancel or Esc leaves the
  * live config untouched.</p>
  */
-public final class IceysHorseLaneAssistConfigScreen extends Screen {
+public final class LaneAssistForIcysConfigScreen extends Screen {
 
-    private static final String PREFIX = "config.iceys-horse-lane-assist.";
+    private static final String PREFIX = "config.lane-assist-for-icys-better-horses.";
     // GuiGraphicsExtractor text colours are ARGB - the alpha byte matters.
     private static final int WHITE = 0xFFFFFFFF;
     private static final int GREY = 0xFFB0B0B0;
@@ -88,7 +88,7 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
     private int footerY;
     private int searchWidth;
 
-    public IceysHorseLaneAssistConfigScreen(Screen parent) {
+    public LaneAssistForIcysConfigScreen(Screen parent) {
         super(Component.translatable(PREFIX + "title"));
         this.parent = parent;
         this.draft = LaneAssistConfig.copyOf(LaneAssistConfig.get());
@@ -174,7 +174,7 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
         boolean twoLine;
         if (!searchQuery.isEmpty()) {
             int maxVisible = Math.max(1, available / 18);
-            scrollOffset = Mth.clamp(scrollOffset, 0, Math.max(0, rows.size() - maxVisible));
+            scrollOffset = Math.clamp(scrollOffset, 0, Math.max(0, rows.size() - maxVisible));
             visibleRowCount = Math.min(rows.size(), maxVisible);
             int shown = Math.max(1, visibleRowCount);
             rowHeight = Math.min(22, Math.max(18, available / shown));
@@ -311,7 +311,7 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
         if (matchedRowCount > visibleRowCount && scrollY != 0.0D) {
             int max = matchedRowCount - visibleRowCount;
             int delta = scrollY > 0.0D ? -1 : 1;
-            int next = Mth.clamp(scrollOffset + delta, 0, Math.max(0, max));
+            int next = Math.clamp(scrollOffset + delta, 0, Math.max(0, max));
             if (next != scrollOffset) {
                 scrollOffset = next;
                 if (searchBox != null) {
@@ -449,6 +449,7 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
                 draft.dangerousMode = defaults.dangerousMode;
                 draft.intersectionsEnabled = defaults.intersectionsEnabled;
                 draft.requireCruise = defaults.requireCruise;
+                draft.togglePersistent = defaults.togglePersistent;
             }
             case INTERSECTIONS -> {
                 draft.intersectionApproachBlocks = defaults.intersectionApproachBlocks;
@@ -496,7 +497,9 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
                     toggle(selected, "dangerousMode", draft.dangerousMode, value -> draft.dangerousMode = value),
                     toggle(selected, "intersectionsEnabled", draft.intersectionsEnabled,
                             value -> draft.intersectionsEnabled = value),
-                    toggle(selected, "requireCruise", draft.requireCruise, value -> draft.requireCruise = value));
+                    toggle(selected, "requireCruise", draft.requireCruise, value -> draft.requireCruise = value),
+                    toggle(selected, "togglePersistent", draft.togglePersistent,
+                            value -> draft.togglePersistent = value));
             case INTERSECTIONS -> List.of(
                     intSlider(selected, "intersectionApproachBlocks", 2, 32, 1, "unit.blocks",
                             draft.intersectionApproachBlocks, value -> draft.intersectionApproachBlocks = value),
@@ -592,7 +595,7 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
 
         private OptionSlider(int x, int y, int width, int height, double min, double max, double step,
                              int decimals, String unitKey, double initial, Consumer<Double> setter) {
-            super(x, y, width, height, Component.empty(), (Mth.clamp(initial, min, max) - min) / (max - min));
+            super(x, y, width, height, Component.empty(), (Math.clamp(initial, min, max) - min) / (max - min));
             this.min = min;
             this.max = max;
             this.step = Math.max(1.0E-6D, step);
@@ -605,7 +608,7 @@ public final class IceysHorseLaneAssistConfigScreen extends Screen {
         private double snapped() {
             double raw = min + value * (max - min);
             double snapped = min + Math.round((raw - min) / step) * step;
-            return Mth.clamp(snapped, min, max);
+            return Math.clamp(snapped, min, max);
         }
 
         @Override
