@@ -128,6 +128,8 @@
 	"config.lane-assist-for-icys-better-horses.option.maxStepDown.tooltip": "Deepest drop in blocks accepted between two lane blocks.",
 	"config.lane-assist-for-icys-better-horses.option.stuckReleaseTicks": "Stuck release",
 	"config.lane-assist-for-icys-better-horses.option.stuckReleaseTicks.tooltip": "Ticks without progress before lane assist lets go of the horse.",
+	"config.lane-assist-for-icys-better-horses.option.slabsAsRoad": "Slab decks as road",
+	"config.lane-assist-for-icys-better-horses.option.slabsAsRoad.tooltip": "Treat full top slabs (two stacked, or a top slab) and full-height stairs as road surface, so bridges built from them are followed. Half slabs and normal stairs keep the ramp rules.",
 	"config.lane-assist-for-icys-better-horses.option.cornerGearDown": "Slow down for bends",
 	"config.lane-assist-for-icys-better-horses.option.cornerGearDown.tooltip": "Automatically shift the gait down when a bend is sharper than the slow-down angle.",
 	"config.lane-assist-for-icys-better-horses.option.cornerGearDownAngle": "Slow-down angle",

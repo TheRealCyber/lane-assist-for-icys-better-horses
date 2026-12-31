@@ -123,6 +123,15 @@ public final class LaneAssistController {
         return lastSeenScan;
     }
 
+    /**
+     * Gear to cap manual riding to while in rolling manual junction mode
+     * (walk), or -1 outside it. Used by the speed-cap mixin so W during
+     * manual mode cannot read as a full-speed pass-through.
+     */
+    public int resumeGearForCap() {
+        return phase == Phase.MANUAL ? WALK_GEAR : -1;
+    }
+
     /** Last junction scan line, even when debug logging is off (for the settings screen). */
     public @Nullable String lastScanLine() {
         return lastScanLine;
@@ -536,6 +545,15 @@ public final class LaneAssistController {
         }
         if (mc.gui.screen() != null && !isPassiveScreen(mc)) {
             return;
+        }
+        // Manual mode is deliberate walk-gear steering, not a rider keypress:
+        // a held movement key must not jump the gait gear (that ends manual
+        // mode via the gait check below - and reads as full speed because
+        // BH treats W as gear-0 pass-through while the badge says "Capped").
+        // BH reports the selected gear through bh_getGaitGear() even while W/S
+        // is held, so this guard keeps the stored gait at walk during manual.
+        if (manualInputDown(mc) && data.bh_getGaitGear() <= 0) {
+            shiftTo(horse, data, WALK_GEAR);
         }
         int gait = data.bh_getGaitGear();
         if (gait > WALK_GEAR) {

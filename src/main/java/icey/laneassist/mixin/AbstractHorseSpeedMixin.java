@@ -5,6 +5,7 @@ import icy.betterhorses.net.BhHorseKind;
 import icy.betterhorses.net.IHorseData;
 import icey.laneassist.GaitPolicy;
 import icey.laneassist.LaneAssistConfig;
+import icey.laneassist.LaneAssistController;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
@@ -33,6 +34,19 @@ public abstract class AbstractHorseSpeedMixin {
         int gear = GaitPolicy.manualSpeedCapGear(LaneAssistConfig.get().capManualSpeedToGear,
                 IHorseData.of(horse).bh_getGaitGear(), BhGears.TOP_GEAR);
         if (gear <= 0) {
+            // Rolling manual mode at a junction: the horse is deliberately held
+            // at walk gear by lane assist, so cap to walk even if the selected
+            // (stored) gait gear is higher - otherwise W reads as a full-speed
+            // pass-through while the HUD claims a cap. resumeGear is the gear
+            // restored afterwards.
+            int resume = LaneAssistController.INSTANCE.resumeGearForCap();
+            if (resume > 0) {
+                float speed = cir.getReturnValueF();
+                float capped = BhGears.riddenSpeed(resume, speed);
+                if (capped < speed) {
+                    cir.setReturnValue(capped);
+                }
+            }
             return;
         }
         float speed = cir.getReturnValueF();

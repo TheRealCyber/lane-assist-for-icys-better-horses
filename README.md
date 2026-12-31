@@ -14,7 +14,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 ## Features
 
 - **Lane keeping** - the horse steers itself along path blocks, staying centred on 1-wide paths and on the middle of wide roads.
-- **Custom road blocks** - in the settings screen (Lane Keeping tab -> **Road blocks**) search every block by name and add the ones that should count as road on your server (stone bricks, gravel, your town's favourite paving), or exclude a default. Applied client-side, so it works in multiplayer.
+- **Custom road blocks & bridges** - in the settings screen (Lane Keeping tab -> **Road blocks**) search every block by name and add the ones that should count as road on your server (stone bricks, gravel, your town's favourite paving), or exclude a default. Applied client-side, so it works in multiplayer. Slab bridge decks (full top slabs, full-height stairs) are followed by default via `slabsAsRoad`.
 - **Turns with the road** - 90° corners, diagonals, slopes and small gaps (bridges, gates, material changes) are followed.
 - **Real intersection detection** - straight roads, wide roads, plain bends and slab bumps are never mistaken for junctions; only a road that actually branches into two or more ways (T, Y, crossroads) counts.
 - **Obstacle-split merging** - outgoing arms that rejoin within `intersectionMergeBlocks` (default 16 blocks) count as one road split around an obstacle such as a stall, post or small island, instead of two tied choices. A simple split that rejoins is not a junction at all. Set to 0 to disable merging.
@@ -25,7 +25,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 - **Manual W/A/S/D yield** - pressing `W`, `A`, `S` or `D` while lane assist is steering hands control straight back to you (`Manual control - lane assist yielded`), restores your gear and keeps lane assist armed. Release the keys and it re-engages once a lane is caught. An approach/commit junction is marked resolved when you take over, so it does not immediately grab the reins again.
 - **Gear speed cap for manual riding** - with `capManualSpeedToGear` on (default), manual `W/A/S/D` riding never exceeds the speed of the last selected gait gear: if you picked canter, holding `W` stays at canter instead of full vanilla speed - and the walk-cycle animation matches the capped gait instead of galloping in place. Works whether lane assist is armed or off (Gears tab).
 - **Keeps driving with chat/inventory/pause open** - opening chat, your inventory, or (in multiplayer) the Esc pause menu no longer stops lane following; the horse keeps going while you type or manage items (keys typed into those screens are ignored). Other screens still pause steering. In singleplayer, pausing freezes the world itself as usual.
-- **HUD state badge** - a small badge next to the hotbar shows the lane assist state: `Armed` when ready, `Active` (green) while actually steering - with the current gear below it (e.g. `Trot`, `Gallop capped`) - `Manual` after a yield, `Gallop` (green) at max gear, or `Capped - canter` while manual speed is capped with lane assist off. Toggle in the Feedback tab.
+- **HUD state badge** - a small badge next to the hotbar shows the lane assist state: `Armed` when ready, `Active` (green) while actually steering - with the current gear below it (e.g. `Trot`, `Gallop`) - `Manual` after a yield, or `Capped - canter` while manual speed is capped with lane assist off. Toggle in the Feedback tab.
 - **Settings screen** - with [Mod Menu](https://modrinth.com/mod/modmenu) installed, all options are available in a tabbed config screen (Overview, Junctions, Lane Keeping, Gears, Feedback). Every setting's title is always visible, a search box filters across all tabs, **Reset Tab** resets just one category, **Copy last scan** copies the latest junction scan line, and **Clear saved junctions** removes remembered junctions. Done saves, Cancel/Esc reverts.
 - **Speed-aware steering** - the turn rate is capped per gait, so a walk can pivot tightly and a gallop takes a wide line.
 - **Automatic gear-down in bends** - sharp turns shift the gait down for you (visible in the gait HUD), and the gear comes back once the road straightens.
@@ -91,6 +91,7 @@ With Mod Menu installed, open the mod list and click the settings button next to
 | `intersectionMergeBlocks` | `16` | Outgoing arms reconnecting within this many blocks of the junction count as one road split around an obstacle; 0 disables merging |
 | `manualPathMinBlocks` | `4` | Lane blocks ahead needed before manual riding counts as a road and lane assist snaps back on |
 | `stuckReleaseTicks` | `40` | Ticks without progress before lane assist lets go |
+| `slabsAsRoad` | `true` | Full top slabs (double/top) and full-height stairs count as road, so slab bridge decks are followed |
 | `capManualSpeedToGear` | `true` | Cap manual W/A/S/D speed to the last selected gear (works with lane assist on or off) |
 | `showHudBadge` | `true` | Show the state badge next to the hotbar |
 | `showJunctionMarkers` | `true` | Mark saved junctions nearby with particles while riding |

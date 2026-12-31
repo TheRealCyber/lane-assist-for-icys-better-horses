@@ -64,6 +64,13 @@ path, exclusions go to `excludedPathBlocks` and never count, whatever the tag sa
 id lists to blocks (`refreshRoadBlocks`, retried lazily until the registry is populated) and the per-block-state
 surface cache is invalidated whenever they change, so custom roads cost nothing per tick after that.
 
+Bridge decks: with `slabsAsRoad` (default on), full top slabs (double slabs and top slabs) and full-height
+stairs count as path surface, so a bridge built from slab decks is followed end to end. Half slabs and
+ascending stairs remain ramps with the existing budget/marker rules. The deck rule is a *state* check (it is
+the block's own shape that makes it drivable), so it cannot be expressed in the block tag or the picker, which
+work per block; the picker shows such blocks as Road while the option is on. Planks and other full blocks as
+road remain a per-block choice via the Road Blocks selector.
+
 A horse is wider than a path block, so three points along its body (centre, +/-0.6 blocks) are sampled, each
 checked at the horse's feet and one block below.
 

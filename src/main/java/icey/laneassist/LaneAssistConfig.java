@@ -277,6 +277,13 @@ public final class LaneAssistConfig {
         /** Lane blocks ahead needed before manual riding counts as a road again. */
         public int manualPathMinBlocks = 4;
 
+        /**
+         * Treat full top slabs (wood/stone slab decks) and full-height stairs as
+         * road surface, so bridges built from them are followed instead of
+         * detected as "not a road". Half slabs keep the ramp rules.
+         */
+        public boolean slabsAsRoad = true;
+
         /** Ticks without progress before lane assist releases the horse. */
         public int stuckReleaseTicks = 40;
 

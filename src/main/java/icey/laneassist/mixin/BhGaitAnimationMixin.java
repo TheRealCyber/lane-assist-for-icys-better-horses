@@ -7,6 +7,7 @@ import icy.betterhorses.net.client.render.BhEquineGait;
 import icy.betterhorses.net.client.render.BhHorseRenderState;
 import icey.laneassist.GaitPolicy;
 import icey.laneassist.LaneAssistConfig;
+import icey.laneassist.LaneAssistController;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
@@ -50,6 +51,11 @@ public abstract class BhGaitAnimationMixin {
         }
         int gear = GaitPolicy.manualSpeedCapGear(LaneAssistConfig.get().capManualSpeedToGear,
                 IHorseData.of(horse).bh_getGaitGear(), BhGears.TOP_GEAR);
+        if (gear <= 0) {
+            // Rolling manual mode: animate at the walk gear the speed cap
+            // enforces there (see AbstractHorseSpeedMixin).
+            gear = LaneAssistController.INSTANCE.resumeGearForCap();
+        }
         if (gear > 0) {
             state.gear = gear;
         }

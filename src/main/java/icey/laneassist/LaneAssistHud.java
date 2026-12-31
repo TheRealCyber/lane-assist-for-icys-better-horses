@@ -95,23 +95,18 @@ public final class LaneAssistHud {
             }
         } else if (steering) {
             addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.active"), GREEN);
+            // Current gait gear while steering (e.g. Active / Trot). When gallop
+            // is attempted with Dangerous Mode off, the controller drops it and
+            // shows the Max Speed action-bar message - no permanent badge line.
             if (topSelected) {
                 addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.gallop"), GREEN);
             } else {
-                // Current gait gear while steering (e.g. Active / Trot).
                 addLine(lines, colors, gearName(gaitGear), WHITE);
-                if (!cfg.dangerousMode) {
-                    addLine(lines, colors,
-                            Component.translatable("hud.lane-assist-for-icys-better-horses.gallop_blocked"), GOLD);
-                }
             }
         } else if (armed) {
             addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.armed"), WHITE);
             if (topSelected) {
                 addLine(lines, colors, Component.translatable("hud.lane-assist-for-icys-better-horses.gallop"), GREEN);
-            } else if (!cfg.dangerousMode) {
-                addLine(lines, colors,
-                        Component.translatable("hud.lane-assist-for-icys-better-horses.gallop_blocked"), GOLD);
             }
         } else if (capActive) {
             // Lane assist is off, but manual W/A/S/D speed is being capped to

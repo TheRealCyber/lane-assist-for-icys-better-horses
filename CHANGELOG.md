@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.1
+
+- Jar files are now named without "for" (`lane-assist-icys-better-horses-…`); the mod id, repository, config
+  file and everything else keep the full `lane-assist-for-icys-better-horses` name as in 1.0.0.
+- Fixed the manual-mode speed cap: in rolling manual mode at a junction, pressing W previously released the
+  walk gear and read as full-speed pass-through while the HUD badge claimed a cap. Manual mode now holds walk
+  gear explicitly, caps speed (and animation) to walk there, and the badge shows `Manual`/`Walk`.
+- HUD: removed the permanent "Gallop capped" line. The badge is just state + current gear now; attempting
+  gallop with Dangerous Mode off drops to canter with the Max Speed message, as before.
+- Bridges: new `slabsAsRoad` option (default on, Lane Keeping tab). Full top slabs (double slabs and top
+  slabs) and full-height stairs count as road surface, so slab/stone-brick bridge decks are followed end to
+  end instead of stopping with "not a road". Half slabs and normal stairs keep the existing ramp rules.
+  Planks/blocks as road remain available via the Road Blocks selector.
+- Compatibility unchanged from 1.0.0 (26.3 main jar + `-mc26.4` jar, Better Horses 2.1.8+/2.5.1).
+
 ## 1.0.0
 
 - **Renamed to Lane Assist for Icy's Better Horses** (repository, mod id, jar and config file). Your old config -

@@ -15,6 +15,8 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
+import net.minecraft.world.level.block.state.properties.StairsShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashSet;
@@ -113,6 +115,10 @@ public final class PathProbe {
         // client-side mod's block tag is not sent to the client by the server.
         } else if (state.is(Blocks.DIRT_PATH) || state.is(PATH_BLOCKS)) {
             surface = Surface.PATH;
+        } else if (isFullDeck(state, block)) {
+            // Bridge decks: full top slabs and full-height stairs are driven on
+            // like road surface (unbounded runs, no ramp markers) - see config.
+            surface = Surface.PATH;
         } else if (block instanceof SlabBlock || block instanceof StairBlock) {
             surface = Surface.RAMP;
         } else {
@@ -120,6 +126,30 @@ public final class PathProbe {
         }
         SURFACE_CACHE.put(state, surface);
         return surface;
+    }
+
+    /**
+     * Full-height slab/stair states that form a drivable bridge deck: a
+     * double slab (two halves), a top slab (its top is flush with a full
+     * block) and full-height stairs. Half slabs and normal ascending stairs
+     * stay RAMP. Gated by the {@code slabsAsRoad} config option; the surface
+     * cache is invalidated when the config is applied, so toggling is safe.
+     */
+    private static boolean isFullDeck(BlockState state, Block block) {
+        if (!LaneAssistConfig.get().slabsAsRoad) {
+            return false;
+        }
+        if (block instanceof SlabBlock) {
+            SlabType type = state.getValue(SlabBlock.TYPE);
+            return type == SlabType.DOUBLE || type == SlabType.TOP;
+        }
+        if (block instanceof StairBlock) {
+            return state.getValue(StairBlock.SHAPE) == StairsShape.INNER_LEFT
+                    || state.getValue(StairBlock.SHAPE) == StairsShape.INNER_RIGHT
+                    || state.getValue(StairBlock.SHAPE) == StairsShape.OUTER_LEFT
+                    || state.getValue(StairBlock.SHAPE) == StairsShape.OUTER_RIGHT;
+        }
+        return false;
     }
 
     /** Top of the block's collision shape in world coordinates. */
