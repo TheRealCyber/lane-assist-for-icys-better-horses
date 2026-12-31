@@ -38,6 +38,15 @@ class GaitPolicyTest {
     }
 
     @Test
+    void capAppliesOnlyWhenEnabledAndAboveHalt() {
+        assertFalse(GaitPolicy.capApplies(true, 0));
+        assertFalse(GaitPolicy.capApplies(true, -1));
+        assertFalse(GaitPolicy.capApplies(false, 1));
+        assertTrue(GaitPolicy.capApplies(true, 1));
+        assertTrue(GaitPolicy.capApplies(true, TOP));
+    }
+
+    @Test
     void autoWalkSuppressionOnlyWhenAutoWalkIsOffAndNoRealForwardOrBackwardKey() {
         // Auto-walk on: never suppress, gearing walks by itself.
         assertFalse(GaitPolicy.suppressAutoWalk(true, true, true, false, false));

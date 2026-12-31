@@ -42,6 +42,9 @@ import java.util.List;
 public final class LaneAssistController {
 
     public static final LaneAssistController INSTANCE = new LaneAssistController();
+    public static final net.minecraft.resources.Identifier MANUAL_SPEED_CAP_ID =
+            net.minecraft.resources.Identifier.fromNamespaceAndPath(
+                    "lane_assist_for_icys_better_horses", "manual_speed_cap");
 
     private static final int NO_HORSE = Integer.MIN_VALUE;
     private static final int WALK_GEAR = 1;
@@ -140,17 +143,32 @@ public final class LaneAssistController {
     /**
      * The rider's selected gait gear for the player's horse, or 0 at halt.
      *
-     * <p>Read straight from Better Horses' synced gait gear
-     * ({@code bh_getGaitGear}). Better Horses' own gear controller always
-     * writes the rider's selection into the gait gear in {@code apply()} -
-     * even while a movement key is held and the applied gear passes through
-     * as 0 - and {@code shift()} keeps both in step, so this is the
-     * authoritative selection at all times. At halt it is 0, which keeps
-     * halt uncapped. No local cache: a cache survived shifting down to halt
-     * and made pressed-W-at-halt read as the previous gear (walk speed) and
-     * re-apply that gear to the server.</p>
+     * <p>Primary source is Better Horses' client-authoritative
+     * {@code HorseGearController.selectedGear} (checked against
+     * {@code gearedHorseId}). Unlike {@code bh_getGaitGear()}, it lives purely
+     * on the client and can never be overwritten by an in-flight server
+     * {@code SynchedEntityData} packet after {@code ensureServerGearCap} sent
+     * the previous gear right before the rider shifted down to halt. At halt
+     * (or reverse) it returns 0, keeping halt completely uncapped. Falls back
+     * to {@code bh_getGaitGear()} if Better Horses' private field layout ever
+     * changes.</p>
      */
     public int selectedGear(AbstractHorse horse) {
+        if (initGearControllerReflection()) {
+            try {
+                int gearedId = gearHorseIdField.getInt(HorseGearController.INSTANCE);
+                if (gearedId != horse.getId()) {
+                    return 0;
+                }
+                int selected = gearSelectedField.getInt(HorseGearController.INSTANCE);
+                if (selected < 0) {
+                    return 0;
+                }
+                return Math.min(selected, BhGears.TOP_GEAR);
+            } catch (IllegalAccessException | RuntimeException e) {
+                LaneAssistForIcys.LOGGER.warn("[lane] could not read HorseGearController.selectedGear", e);
+            }
+        }
         try {
             int gait = IHorseData.of(horse).bh_getGaitGear();
             if (gait < 0) {
@@ -163,8 +181,81 @@ public final class LaneAssistController {
     }
 
     private static java.lang.reflect.Method gearApplyMethod;
+    private static java.lang.reflect.Field gearSelectedField;
+    private static java.lang.reflect.Field gearAppliedField;
+    private static java.lang.reflect.Field gearHorseIdField;
+    private static boolean gearReflectionAttempted;
+    private static boolean gearReflectionReady;
     private int serverCapLoggedHorse = Integer.MIN_VALUE;
     private int serverCapLoggedGear = -1;
+
+    private static boolean initGearControllerReflection() {
+        if (gearReflectionAttempted) {
+            return gearReflectionReady;
+        }
+        gearReflectionAttempted = true;
+        try {
+            gearSelectedField = HorseGearController.class.getDeclaredField("selectedGear");
+            gearSelectedField.setAccessible(true);
+            gearAppliedField = HorseGearController.class.getDeclaredField("appliedGear");
+            gearAppliedField.setAccessible(true);
+            gearHorseIdField = HorseGearController.class.getDeclaredField("gearedHorseId");
+            gearHorseIdField.setAccessible(true);
+            gearApplyMethod = HorseGearController.class.getDeclaredMethod(
+                    "apply", AbstractHorse.class, int.class);
+            gearApplyMethod.setAccessible(true);
+            gearReflectionReady = true;
+        } catch (ReflectiveOperationException e) {
+            LaneAssistForIcys.LOGGER.warn("[lane] could not access HorseGearController internals", e);
+            gearReflectionReady = false;
+        }
+        return gearReflectionReady;
+    }
+
+    /**
+     * Suppresses Better Horses' automatic gear application without re-entering
+     * {@code HorseGearController.tick} with a fake {@code forward=true} (which
+     * clears reverse gear {@code -1} to {@code 0}). Returns {@code false} if
+     * Better Horses' internals cannot be accessed so the caller can fall back.
+     */
+    public boolean applyAutoWalkPassThrough(AbstractHorse horse) {
+        if (!initGearControllerReflection()) {
+            return false;
+        }
+        try {
+            HorseGearController controller = HorseGearController.INSTANCE;
+            if (horse.getId() != gearHorseIdField.getInt(controller)) {
+                gearHorseIdField.setInt(controller, horse.getId());
+                gearSelectedField.setInt(controller, 0);
+                gearAppliedField.setInt(controller, 0);
+            }
+            IHorseData data = IHorseData.of(horse);
+            int gait = Math.max(gearSelectedField.getInt(controller), 0);
+            if (gearAppliedField.getInt(controller) != 0
+                    || data.bh_getGear() != 0
+                    || data.bh_getGaitGear() != gait) {
+                gearApplyMethod.invoke(controller, horse, 0);
+            }
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LaneAssistForIcys.LOGGER.warn("[lane] could not apply auto-walk pass-through", e);
+            return false;
+        }
+    }
+
+    /**
+     * Remove the transient manual speed cap modifier immediately when idle or
+     * halted so no stale attribute value lingers across ticks.
+     */
+    private static void clearManualCapModifierIfInactive(AbstractHorse horse, int capGear, boolean keyDown) {
+        if (keyDown && capGear > 0) {
+            return;
+        }
+        var speedAttr = horse.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+        if (speedAttr != null) {
+            speedAttr.removeModifier(MANUAL_SPEED_CAP_ID);
+        }
+    }
 
     /**
      * Multiplayer speed-cap fix: on a server, Better Horses simulates your
@@ -181,21 +272,21 @@ public final class LaneAssistController {
      */
     private void ensureServerGearCap(AbstractHorse horse, LaneAssistConfig.Data cfg) {
         int capGear = phase == Phase.MANUAL ? WALK_GEAR : selectedGear(horse);
+        boolean keyDown = manualKeyDown(horse);
         // Halt (selected gear 0) is deliberately uncapped: plain manual riding
         // at full speed. Only a selected gear engages the cap.
-        if (!GaitPolicy.capApplies(cfg.capManualSpeedToGear, capGear) || !manualKeyDown(horse)) {
+        if (!GaitPolicy.capApplies(cfg.capManualSpeedToGear, capGear) || !keyDown) {
+            clearManualCapModifierIfInactive(horse, GaitPolicy.capApplies(cfg.capManualSpeedToGear, capGear) ? capGear : 0, keyDown);
             return;
         }
         IHorseData data = IHorseData.of(horse);
         if (data.bh_getGear() == capGear) {
             return;
         }
+        if (!initGearControllerReflection()) {
+            return;
+        }
         try {
-            if (gearApplyMethod == null) {
-                gearApplyMethod = HorseGearController.class.getDeclaredMethod(
-                        "apply", AbstractHorse.class, int.class);
-                gearApplyMethod.setAccessible(true);
-            }
             gearApplyMethod.invoke(HorseGearController.INSTANCE, horse, capGear);
             if (horse.getId() != serverCapLoggedHorse || capGear != serverCapLoggedGear) {
                 serverCapLoggedHorse = horse.getId();

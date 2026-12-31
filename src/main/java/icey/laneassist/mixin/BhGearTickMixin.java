@@ -38,10 +38,14 @@ public abstract class BhGearTickMixin {
     private void laneAssist$suppressAutoWalk(boolean riding, AbstractHorse horse, boolean forward, boolean backward,
                                              CallbackInfoReturnable<HorseGearController.Output> cir) {
         if (LaneAssistController.INSTANCE.suppressAutoWalk(riding, horse, forward, backward)) {
-            // Re-enter with forward=true: runs BH's pass-through path (gear 0,
-            // PASS_THROUGH) and the suppression check now returns false, so
-            // this cannot recurse.
-            cir.setReturnValue(HorseGearController.INSTANCE.tick(riding, horse, true, backward));
+            // Apply gear 0 directly without touching selectedGear so reverse
+            // gear (-1) is preserved instead of being cleared by a fake
+            // forward=true re-entry. Fall back to re-entry if BH changed.
+            if (LaneAssistController.INSTANCE.applyAutoWalkPassThrough(horse)) {
+                cir.setReturnValue(HorseGearController.Output.PASS_THROUGH);
+            } else {
+                cir.setReturnValue(HorseGearController.INSTANCE.tick(riding, horse, true, backward));
+            }
         }
     }
 }

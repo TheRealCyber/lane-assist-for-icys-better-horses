@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.1.2.2
+
+- Fixed a multiplayer sync race where `selectedGear` read Better Horses' synced `bh_getGaitGear()` entity data,
+  allowing an in-flight packet from `ensureServerGearCap` to re-trap halt at walk speed; it now reads
+  `HorseGearController.selectedGear` directly (checked against `gearedHorseId`, with a fallback to
+  `bh_getGaitGear()` if Better Horses internals ever change).
+- Moved the `MOVEMENT_SPEED` manual cap modifier update to `@At("HEAD")` of `AbstractHorse.getRiddenSpeed`
+  (and cleared it immediately when idle or halted) so shifting down to halt releases the cap on the very first
+  tick `W` is pressed instead of lagging one tick.
+- Fixed `BhGearTickMixin` clearing reverse gear (`-1` -> `0`) when auto-walk is off by applying pass-through
+  gear `0` directly instead of re-entering `HorseGearController.tick` with a fake `forward=true` (falling back
+  gracefully if Better Horses internals change).
+
+## 1.1.2.1
+
+- Halt + W is truly uncapped again: removed the stale local gear cache so shifting down to halt immediately
+  reads as `0` (uncapped).
+- Auto-walk with gear toggle (`Y`) and the Mod Menu option now edit and save the same live config field so
+  both always stay in sync; `Y` works on foot as well as mounted.
+- Auto-walk suppression now hooks `HorseGearController.tick` directly so selecting a gear with auto-walk off
+  keeps the horse standing still until you drive with W/S (steering with A/D alone will not start a walk).
+
 ## 1.1.2
 
 - Halt is uncapped: with no gear selected, manual W riding runs at full vanilla speed - the speed cap only

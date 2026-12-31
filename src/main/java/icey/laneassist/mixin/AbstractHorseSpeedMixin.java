@@ -28,8 +28,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(AbstractHorse.class)
 public abstract class AbstractHorseSpeedMixin {
 
-    private static final Identifier CAP_MODIFIER = Identifier.fromNamespaceAndPath(
-            "lane_assist_for_icys_better_horses", "manual_speed_cap");
+    private static final Identifier CAP_MODIFIER = LaneAssistController.MANUAL_SPEED_CAP_ID;
+
+    @Inject(method = "getRiddenSpeed(Lnet/minecraft/world/entity/player/Player;)F",
+            at = @At("HEAD"), require = 0)
+    private void laneAssist$syncCapModifier(Player player, CallbackInfoReturnable<Float> cir) {
+        AbstractHorse horse = (AbstractHorse) (Object) this;
+        if (!BhHorseKind.managed(horse)) {
+            return;
+        }
+        // Update BEFORE vanilla reads MOVEMENT_SPEED so shifting from a gear
+        // down to halt removes the modifier on the very first tick W is pressed.
+        updateCapModifier(horse);
+    }
 
     @Inject(method = "getRiddenSpeed(Lnet/minecraft/world/entity/player/Player;)F",
             at = @At("RETURN"), cancellable = true, require = 0)
@@ -38,12 +49,6 @@ public abstract class AbstractHorseSpeedMixin {
         if (!BhHorseKind.managed(horse)) {
             return;
         }
-        // Belt and braces (1.1.2): also clamp via a transient attribute
-        // modifier, because vanilla's getRiddenSpeed reads MOVEMENT_SPEED -
-        // so even if a RETURN-injector ordering quirk ever bypassed the
-        // setReturnValue below, the attribute itself stays capped while a
-        // movement key is held. Removed automatically (transient).
-        updateCapModifier(horse);
         int gear = GaitPolicy.manualSpeedCapGear(
                 LaneAssistConfig.get().capManualSpeedToGear,
                 LaneAssistController.INSTANCE.selectedGear(horse), BhGears.TOP_GEAR);
