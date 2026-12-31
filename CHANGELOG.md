@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.2
+
+- Halt is uncapped: with no gear selected, manual W riding runs at full vanilla speed as before - the speed
+  cap only engages once a gear (walk..gallop) is selected.
+- Auto-walk with gear can now be toggled (new key `Y`, default on, plus the Overview config option of the same
+  name): with it off, gearing up only sets the speed cap and the horse stands still until you drive manually
+  with W/A/S/D; with it on, gearing up walks by itself as before. The key flips the session state instantly.
+- (1.1.1's cap fix re-shipped unchanged inside this version.)
+
 ## 1.1.1
 
 - Hotfix: manual speed cap (and matching gait animation) work in every state - armed, steering, manual mode,

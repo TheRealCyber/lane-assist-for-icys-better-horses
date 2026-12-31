@@ -92,7 +92,7 @@ public abstract class AbstractHorseSpeedMixin {
         }
         // Only during manual pass-through (movement key held): during geared
         // cruise Better Horses scales the speed itself, and pinning the
-        // attribute there would double-scale it.
+        // attribute there would double-scale it. Halt stays uncapped.
         if (!LaneAssistController.INSTANCE.manualKeyDown(horse)) {
             speedAttr.removeModifier(CAP_MODIFIER);
             return;
@@ -100,7 +100,7 @@ public abstract class AbstractHorseSpeedMixin {
         int gear = GaitPolicy.manualSpeedCapGear(
                 LaneAssistConfig.get().capManualSpeedToGear,
                 LaneAssistController.INSTANCE.selectedGear(horse), BhGears.TOP_GEAR);
-        if (gear <= 0) {
+        if (!GaitPolicy.capApplies(LaneAssistConfig.get().capManualSpeedToGear, gear)) {
             gear = LaneAssistController.INSTANCE.resumeGearForCap();
         }
         AttributeModifier existing = null;

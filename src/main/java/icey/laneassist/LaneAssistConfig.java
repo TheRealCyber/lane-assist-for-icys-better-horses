@@ -598,6 +598,15 @@ public final class LaneAssistConfig {
          */
         public boolean learnNudges = true;
 
+        /**
+         * Auto-walk with gear (default on): selecting a gear makes the horse
+         * walk on its own (Better Horses cruise). Off: gearing only sets the
+         * speed cap - you still drive with W/A/S/D. Toggleable any time with
+         * the Auto-walk key (and from this config); session state starts from
+         * this default.
+         */
+        public boolean autoWalkWithGear = true;
+
         /** Ticks without progress before lane assist releases the horse. */
         public int stuckReleaseTicks = 40;
 

@@ -452,6 +452,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                 draft.intersectionsEnabled = defaults.intersectionsEnabled;
                 draft.requireCruise = defaults.requireCruise;
                 draft.togglePersistent = defaults.togglePersistent;
+                draft.autoWalkWithGear = defaults.autoWalkWithGear;
             }
             case INTERSECTIONS -> {
                 draft.intersectionApproachBlocks = defaults.intersectionApproachBlocks;
@@ -504,7 +505,9 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                             value -> draft.intersectionsEnabled = value),
                     toggle(selected, "requireCruise", draft.requireCruise, value -> draft.requireCruise = value),
                     toggle(selected, "togglePersistent", draft.togglePersistent,
-                            value -> draft.togglePersistent = value));
+                            value -> draft.togglePersistent = value),
+                    toggle(selected, "autoWalkWithGear", draft.autoWalkWithGear,
+                            value -> draft.autoWalkWithGear = value));
             case INTERSECTIONS -> List.of(
                     intSlider(selected, "intersectionApproachBlocks", 2, 32, 1, "unit.blocks",
                             draft.intersectionApproachBlocks, value -> draft.intersectionApproachBlocks = value),

@@ -39,6 +39,16 @@ public final class GaitPolicy {
         return gaitGear > 0 && gaitGear <= topGear ? gaitGear : 0;
     }
 
+    /**
+     * Whether the manual speed cap / server gear re-apply should engage for a
+     * selected gear. Halt (0) is deliberately uncapped: with no gear selected
+     * the rider is in plain vanilla manual riding and full speed is allowed.
+     * Any selected gear (walk..top) caps to that gear while a key is held.
+     */
+    public static boolean capApplies(boolean capEnabled, int selectedGear) {
+        return capEnabled && selectedGear > 0;
+    }
+
     /** Lower-case gait name for the HUD badge and action-bar messages. */
     public static String gaitName(int gear) {
         return switch (gear) {

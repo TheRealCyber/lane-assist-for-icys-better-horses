@@ -89,6 +89,10 @@ public final class LaneAssistController {
     private int selectedGearCache;
     private int selectedGearHorseId = NO_HORSE;
 
+    // Auto-walk with gear: session toggle (key + config default). See tickAutoWalk().
+    private boolean autoWalkSession;
+    private boolean autoWalkInitialized;
+
     // Nudge learning.
     private LanePath.GridPos manualEntryJunction;
     private IntersectionScanner.Scan manualScan;
@@ -185,11 +189,10 @@ public final class LaneAssistController {
      * capped locally). Manual junction mode caps to walk the same way.
      */
     private void ensureServerGearCap(AbstractHorse horse, LaneAssistConfig.Data cfg) {
-        if (!cfg.capManualSpeedToGear || !manualKeyDown(horse)) {
-            return;
-        }
         int capGear = phase == Phase.MANUAL ? WALK_GEAR : selectedGear(horse);
-        if (capGear <= 0) {
+        // Halt (selected gear 0) is deliberately uncapped: plain manual riding
+        // at full speed. Only a selected gear engages the cap.
+        if (!GaitPolicy.capApplies(cfg.capManualSpeedToGear, capGear) || !manualKeyDown(horse)) {
             return;
         }
         IHorseData data = IHorseData.of(horse);
@@ -211,6 +214,38 @@ public final class LaneAssistController {
         } catch (ReflectiveOperationException e) {
             LaneAssistForIcys.LOGGER.warn("[lane] could not re-apply gear for server speed cap", e);
         }
+    }
+
+    private static java.lang.reflect.Method gearTickMethod;
+
+    /**
+     * Auto-walk with gear, off state: Better Horses auto-walks whenever no
+     * movement key is held (its input tick applies the selected gear). With
+     * autowalk off, gearing must only set the cap while the rider drives
+     * manually - so while no key is held, call BH's own gear tick as if W
+     * were held (pass-through), which keeps the applied gear at 0 and the
+     * horse still until the rider presses a key. When a key *is* held BH
+     * does this naturally. Lane assist steering is unaffected (cruise still
+     * applies its gear); only the no-input state changes.
+     */
+    private void tickAutoWalk(AbstractHorse horse, LaneAssistConfig.Data cfg) {
+        if (autoWalkSession || manualKeyDown(horse) || mcScreenOpen()) {
+            return;
+        }
+        try {
+            if (gearTickMethod == null) {
+                gearTickMethod = HorseGearController.class.getDeclaredMethod(
+                        "tick", boolean.class, AbstractHorse.class, boolean.class, boolean.class);
+            }
+            gearTickMethod.invoke(HorseGearController.INSTANCE, true, horse, true, false);
+        } catch (ReflectiveOperationException e) {
+            LaneAssistForIcys.LOGGER.warn("[lane] could not suppress auto-walk gear tick", e);
+        }
+    }
+
+    private static boolean mcScreenOpen() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && mc.gui.screen() != null;
     }
 
     /** True while any movement key is held (manual pass-through) for this rider's horse. */
@@ -244,12 +279,17 @@ public final class LaneAssistController {
         while (LaneAssistForIcysClient.MEMORY_KEY.consumeClick()) {
             rememberPressed = true;
         }
+        boolean autoWalkPressed = false;
+        while (LaneAssistForIcysClient.AUTOWALK_KEY.consumeClick()) {
+            autoWalkPressed = true;
+        }
         // Keys typed into an open screen (chat, inventory, ...) must not toggle
         // or remember anything. When both keys share one physical key the
         // toggle wins, so disarming never also tries to remember a junction.
         if (mc.gui.screen() != null) {
             toggled = false;
             rememberPressed = false;
+            autoWalkPressed = false;
         } else if (LaneAssistForIcysClient.LANE_KEY.same(LaneAssistForIcysClient.MEMORY_KEY)) {
             rememberPressed = false;
         }
@@ -280,10 +320,23 @@ public final class LaneAssistController {
         IHorseData data = IHorseData.of(horse);
         LaneAssistConfig.Data cfg = LaneAssistConfig.get();
 
+        if (!autoWalkInitialized) {
+            autoWalkSession = cfg.autoWalkWithGear;
+            autoWalkInitialized = true;
+        }
+        if (autoWalkPressed) {
+            autoWalkSession = !autoWalkSession;
+            message(mc, autoWalkSession
+                    ? "message.lane-assist-for-icys-better-horses.auto_walk_on"
+                    : "message.lane-assist-for-icys-better-horses.auto_walk_off");
+            log("AUTOWALK session={}", autoWalkSession);
+        }
+
         drawJunctionMarkers(mc, horse, cfg, level);
         drawBridgeMarkers(mc, horse, cfg, level);
         tickTraverseSample(horse);
         ensureServerGearCap(horse, cfg);
+        tickAutoWalk(horse, cfg);
 
         if (toggled) {
             if (armed) {
