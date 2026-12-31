@@ -38,6 +38,21 @@ class GaitPolicyTest {
     }
 
     @Test
+    void autoWalkSuppressionOnlyWhenAutoWalkIsOffAndNoRealForwardOrBackwardKey() {
+        // Auto-walk on: never suppress, gearing walks by itself.
+        assertFalse(GaitPolicy.suppressAutoWalk(true, true, true, false, false));
+        assertFalse(GaitPolicy.suppressAutoWalk(true, true, true, true, false));
+        // Auto-walk off, standing still: suppress so the horse does not walk.
+        assertTrue(GaitPolicy.suppressAutoWalk(false, true, true, false, false));
+        // Holding W or S is real driving: let Better Horses pass through.
+        assertFalse(GaitPolicy.suppressAutoWalk(false, true, true, true, false));
+        assertFalse(GaitPolicy.suppressAutoWalk(false, true, true, false, true));
+        // Not riding / no horse: nothing to suppress.
+        assertFalse(GaitPolicy.suppressAutoWalk(false, false, true, false, false));
+        assertFalse(GaitPolicy.suppressAutoWalk(false, true, false, false, false));
+    }
+
+    @Test
     void gaitNamesMatchBetterHorsesTranslationKeys() {
         assertEquals("walk", GaitPolicy.gaitName(1));
         assertEquals("trot", GaitPolicy.gaitName(2));

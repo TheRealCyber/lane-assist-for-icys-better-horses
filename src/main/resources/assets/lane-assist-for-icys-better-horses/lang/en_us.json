@@ -117,7 +117,7 @@
 	"config.lane-assist-for-icys-better-horses.option.togglePersistent": "Remember armed state",
 	"config.lane-assist-for-icys-better-horses.option.togglePersistent.tooltip": "Stay armed when you dismount: remounting starts armed at halt, and lane assist re-engages when you select a gear again. The toggle key also works while off the horse. Session only (not saved across restarts).",
 	"config.lane-assist-for-icys-better-horses.option.autoWalkWithGear": "Auto-walk with gear",
-	"config.lane-assist-for-icys-better-horses.option.autoWalkWithGear.tooltip": "When on (default), selecting a gear makes the horse walk by itself. When off, gearing only sets the speed cap and you drive manually with W/A/S/D. Also toggleable in-game with the Auto-Walk key (Y).",
+	"config.lane-assist-for-icys-better-horses.option.autoWalkWithGear.tooltip": "When on (default), selecting a gear makes the horse walk by itself. When off, gearing only sets the speed cap, the horse stands still, and you drive manually with W/A/S/D. The in-game Auto-Walk key (Y) toggles this same setting, so both always match.",
 	"config.lane-assist-for-icys-better-horses.option.intersectionApproachBlocks": "Approach distance",
 	"config.lane-assist-for-icys-better-horses.option.intersectionApproachBlocks.tooltip": "How many blocks before a junction the horse slows to walk and starts evaluating it.",
 	"config.lane-assist-for-icys-better-horses.option.intersectionScanBlocks": "Longest-road scan",

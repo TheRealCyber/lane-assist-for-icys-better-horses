@@ -601,9 +601,9 @@ public final class LaneAssistConfig {
         /**
          * Auto-walk with gear (default on): selecting a gear makes the horse
          * walk on its own (Better Horses cruise). Off: gearing only sets the
-         * speed cap - you still drive with W/A/S/D. Toggleable any time with
-         * the Auto-walk key (and from this config); session state starts from
-         * this default.
+         * speed cap - the horse stands still and you drive with W/A/S/D.
+         * The Auto-walk key (Y) toggles this same value, so key and config
+         * screen always stay in sync.
          */
         public boolean autoWalkWithGear = true;
 

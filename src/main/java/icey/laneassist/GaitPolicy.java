@@ -49,6 +49,19 @@ public final class GaitPolicy {
         return capEnabled && selectedGear > 0;
     }
 
+    /**
+     * Whether Better Horses' gear tick must be forced into its pass-through
+     * path because auto-walk-with-gear is off. With auto-walk off, gearing
+     * only sets the speed cap: unless the rider is actually holding forward
+     * or backward, Better Horses must not apply the selected gear nor force
+     * a forward impulse, so the horse stands still. Pressing A/D alone also
+     * counts as "not driving" here, so steering in place cannot start a walk.
+     */
+    public static boolean suppressAutoWalk(boolean autoWalkEnabled, boolean riding, boolean hasHorse,
+                                           boolean forward, boolean backward) {
+        return !autoWalkEnabled && riding && hasHorse && !forward && !backward;
+    }
+
     /** Lower-case gait name for the HUD badge and action-bar messages. */
     public static String gaitName(int gear) {
         return switch (gear) {

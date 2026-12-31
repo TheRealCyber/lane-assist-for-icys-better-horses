@@ -85,14 +85,6 @@ public final class LaneAssistController {
     private IntersectionScanner.Scan lastSeenScan;
     private String lastScanLine;
 
-    // Selected-gaear tracking for the speed cap/animation (see selectedGear()).
-    private int selectedGearCache;
-    private int selectedGearHorseId = NO_HORSE;
-
-    // Auto-walk with gear: session toggle (key + config default). See tickAutoWalk().
-    private boolean autoWalkSession;
-    private boolean autoWalkInitialized;
-
     // Nudge learning.
     private LanePath.GridPos manualEntryJunction;
     private IntersectionScanner.Scan manualScan;
@@ -148,39 +140,26 @@ public final class LaneAssistController {
     /**
      * The rider's selected gait gear for the player's horse, or 0 at halt.
      *
-     * <p>Primary source is the gait gear Better Horses itself maintains
-     * ({@code bh_getGaitGear}): it is the rider's selection and goes to 0 at
-     * halt, so halt correctly reads as "no cap". Belt-and-braces: while a
-     * movement key is held (pass-through), Better Horses rewrites both gears
-     * every input tick and the synced gait read can lag the write at
-     * speed-query time; in that window only, fall back to the last gear we
-     * observed applied. The cache is also refreshed from applied gear
-     * whenever cruise shows it. Crucially the cache is used *only* while a
-     * key is held - never at rest - so shifting down to halt (applied 0,
-     * gait 0) is honoured immediately and halt stays uncapped.</p>
+     * <p>Read straight from Better Horses' synced gait gear
+     * ({@code bh_getGaitGear}). Better Horses' own gear controller always
+     * writes the rider's selection into the gait gear in {@code apply()} -
+     * even while a movement key is held and the applied gear passes through
+     * as 0 - and {@code shift()} keeps both in step, so this is the
+     * authoritative selection at all times. At halt it is 0, which keeps
+     * halt uncapped. No local cache: a cache survived shifting down to halt
+     * and made pressed-W-at-halt read as the previous gear (walk speed) and
+     * re-apply that gear to the server.</p>
      */
     public int selectedGear(AbstractHorse horse) {
-        Integer gait = null;
         try {
-            gait = IHorseData.of(horse).bh_getGaitGear();
+            int gait = IHorseData.of(horse).bh_getGaitGear();
+            if (gait < 0) {
+                return 0;
+            }
+            return Math.min(gait, BhGears.TOP_GEAR);
         } catch (RuntimeException ignored) {
-            gait = null;
+            return 0;
         }
-        if (gait != null && gait > 0) {
-            selectedGearHorseId = horse.getId();
-            selectedGearCache = gait;
-            return gait;
-        }
-        if (horse.getId() != selectedGearHorseId) {
-            selectedGearHorseId = horse.getId();
-            selectedGearCache = 0;
-        }
-        int applied = IHorseData.of(horse).bh_getGear();
-        if (applied > 0) {
-            selectedGearCache = applied;
-            return applied;
-        }
-        return manualKeyDown(horse) ? selectedGearCache : 0;
     }
 
     private static java.lang.reflect.Method gearApplyMethod;
@@ -229,21 +208,24 @@ public final class LaneAssistController {
     }
 
     /**
-     * Whether auto-walk-with-gear is currently suppressed (session off AND no
-     * real movement key held AND no screen open). Used by
-     * {@code BhGearTickMixin} to feed Better Horses' gear tick a fake
-     * "forward held" so it stays in pass-through instead of auto-applying the
-     * selected gear - done inside BH's own input tick so there is exactly one
-     * gear write per tick and no alternating-payload fight.
+     * Whether {@code BhGearTickMixin} should feed Better Horses' gear tick a
+     * fake "forward held" so it stays in pass-through instead of auto-walking.
+     *
+     * <p>Auto-walk-with-gear is read live from the config (the same field
+     * the Y key toggles), so the key and the Mod Menu option can never drift
+     * apart. When it is off and the rider is not holding a real forward or
+     * backward key, Better Horses would otherwise auto-apply the selected
+     * gear and force a forward impulse; suppressing that keeps the horse
+     * standing still. A/D only also suppresses, so steering in place with
+     * auto-walk off does not start a walk.</p>
      */
-    public boolean suppressAutoWalk() {
-        if (autoWalkSession || !autoWalkInitialized) {
+    public boolean suppressAutoWalk(boolean riding, AbstractHorse horse, boolean forward, boolean backward) {
+        if (!GaitPolicy.suppressAutoWalk(LaneAssistConfig.get().autoWalkWithGear, riding, horse != null,
+                forward, backward)) {
             return false;
         }
         Minecraft mc = Minecraft.getInstance();
-        return mc != null && mc.gui.screen() == null && mc.player != null
-                && mc.player.getControlledVehicle() instanceof AbstractHorse
-                && !manualInputDown(mc);
+        return mc != null && mc.player != null && horse.getControllingPassenger() == mc.player;
     }
 
     /** True while any movement key is held (manual pass-through) for this rider's horse. */
@@ -292,6 +274,19 @@ public final class LaneAssistController {
             rememberPressed = false;
         }
 
+        // Auto-walk key: flips the one live config field the Mod Menu option
+        // edits, so the key, the config screen and the gear-tick mixin always
+        // agree. Works mounted or on foot (once a world is loaded).
+        if (autoWalkPressed && mc.player != null && mc.level != null) {
+            LaneAssistConfig.Data live = LaneAssistConfig.get();
+            live.autoWalkWithGear = !live.autoWalkWithGear;
+            LaneAssistConfig.save();
+            message(mc, live.autoWalkWithGear
+                    ? "message.lane-assist-for-icys-better-horses.auto_walk_on"
+                    : "message.lane-assist-for-icys-better-horses.auto_walk_off");
+            log("AUTOWALK config={}", live.autoWalkWithGear);
+        }
+
         LocalPlayer player = mc.player;
         if (player == null || mc.level == null) {
             handleOffHorseToggle(mc, toggled);
@@ -311,26 +306,10 @@ public final class LaneAssistController {
             horseId = horse.getId();
             lastMoveX = horse.getX();
             lastMoveZ = horse.getZ();
-            selectedGearHorseId = horseId;
-            selectedGearCache = 0;
         }
 
         IHorseData data = IHorseData.of(horse);
         LaneAssistConfig.Data cfg = LaneAssistConfig.get();
-
-        if (!autoWalkInitialized) {
-            autoWalkSession = cfg.autoWalkWithGear;
-            autoWalkInitialized = true;
-        }
-        if (autoWalkPressed) {
-            autoWalkSession = !autoWalkSession;
-            cfg.autoWalkWithGear = autoWalkSession;
-            LaneAssistConfig.save();
-            message(mc, autoWalkSession
-                    ? "message.lane-assist-for-icys-better-horses.auto_walk_on"
-                    : "message.lane-assist-for-icys-better-horses.auto_walk_off");
-            log("AUTOWALK session={}", autoWalkSession);
-        }
 
         drawJunctionMarkers(mc, horse, cfg, level);
         drawBridgeMarkers(mc, horse, cfg, level);
@@ -903,8 +882,6 @@ public final class LaneAssistController {
 
     private void reset() {
         horseId = NO_HORSE;
-        selectedGearHorseId = NO_HORSE;
-        selectedGearCache = 0;
         // Persistent toggle: stay armed across dismounts/horse changes (the
         // gear starts at halt on the next mount; engagement waits for a gear).
         if (!LaneAssistConfig.get().togglePersistent) {
