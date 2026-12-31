@@ -85,6 +85,10 @@ public final class LaneAssistController {
     private IntersectionScanner.Scan lastSeenScan;
     private String lastScanLine;
 
+    // Selected-gaear tracking for the speed cap/animation (see selectedGear()).
+    private int selectedGearCache;
+    private int selectedGearHorseId = NO_HORSE;
+
     // Nudge learning.
     private LanePath.GridPos manualEntryJunction;
     private IntersectionScanner.Scan manualScan;
@@ -135,6 +139,86 @@ public final class LaneAssistController {
     /** Most recent junction scan, for the saved-junctions screen. */
     public @Nullable IntersectionScanner.Scan lastSeenScan() {
         return lastSeenScan;
+    }
+
+    /**
+     * The rider's selected gait gear for the player's horse, or 0 at halt.
+     *
+     * <p>While W/S is held, Better Horses pass-through writes applied gear 0,
+     * and the synced gait gear it also writes is not reliably readable on the
+     * client at speed-query time (same-tick write ordering), which is exactly
+     * when the cap and animation need it. So track it ourselves: whenever the
+     * applied gear is nonzero it <em>is</em> the selected gear, and normal
+     * cruise (including lane-assist steering, which never touches W) keeps it
+     * fresh. At halt (applied == 0) the last tracked value is returned only
+     * while a movement key is held - pressing W is pass-through of the last
+     * selection, not a fresh halt selection.</p>
+     */
+    public int selectedGear(AbstractHorse horse) {
+        if (horse.getId() != selectedGearHorseId) {
+            selectedGearHorseId = horse.getId();
+            selectedGearCache = 0;
+        }
+        int applied = IHorseData.of(horse).bh_getGear();
+        if (applied > 0) {
+            selectedGearCache = applied;
+            return applied;
+        }
+        return manualKeyDown(horse) ? selectedGearCache : 0;
+    }
+
+    private static java.lang.reflect.Method gearApplyMethod;
+    private int serverCapLoggedHorse = Integer.MIN_VALUE;
+    private int serverCapLoggedGear = -1;
+
+    /**
+     * Multiplayer speed-cap fix: on a server, Better Horses simulates your
+     * horse from the gear payloads the client sends. Holding W/S makes BH
+     * send applied gear 0 (pass-through = full vanilla speed on the server),
+     * so no purely client-side cap can hold. While a movement key is held
+     * and the cap is on, re-apply the selected gear through BH's own private
+     * {@code apply} (sets applied+gait gears and sends the payload), so the
+     * server's applied gear stays at your selection and its own speed handler
+     * caps the horse there. BH's input tick will re-apply 0 next tick; ours
+     * runs at end-tick, after it, so the server's final state each tick is
+     * the capped gear. In singleplayer this is a no-op in effect (already
+     * capped locally). Manual junction mode caps to walk the same way.
+     */
+    private void ensureServerGearCap(AbstractHorse horse, LaneAssistConfig.Data cfg) {
+        if (!cfg.capManualSpeedToGear || !manualKeyDown(horse)) {
+            return;
+        }
+        int capGear = phase == Phase.MANUAL ? WALK_GEAR : selectedGear(horse);
+        if (capGear <= 0) {
+            return;
+        }
+        IHorseData data = IHorseData.of(horse);
+        if (data.bh_getGear() == capGear) {
+            return;
+        }
+        try {
+            if (gearApplyMethod == null) {
+                gearApplyMethod = HorseGearController.class.getDeclaredMethod(
+                        "apply", AbstractHorse.class, int.class);
+                gearApplyMethod.setAccessible(true);
+            }
+            gearApplyMethod.invoke(HorseGearController.INSTANCE, horse, capGear);
+            if (horse.getId() != serverCapLoggedHorse || capGear != serverCapLoggedGear) {
+                serverCapLoggedHorse = horse.getId();
+                serverCapLoggedGear = capGear;
+                LaneAssistForIcys.LOGGER.info("[lane] server gear cap applied: horse={} gear={}", horse.getId(), capGear);
+            }
+        } catch (ReflectiveOperationException e) {
+            LaneAssistForIcys.LOGGER.warn("[lane] could not re-apply gear for server speed cap", e);
+        }
+    }
+
+    /** True while any movement key is held (manual pass-through) for this rider's horse. */
+    public boolean manualKeyDown(AbstractHorse horse) {
+        Minecraft mc = Minecraft.getInstance();
+        return mc != null && mc.gui.screen() == null && mc.player != null
+                && horse.getControllingPassenger() == mc.player
+                && manualInputDown(mc);
     }
 
     /**
@@ -189,6 +273,8 @@ public final class LaneAssistController {
             horseId = horse.getId();
             lastMoveX = horse.getX();
             lastMoveZ = horse.getZ();
+            selectedGearHorseId = horseId;
+            selectedGearCache = 0;
         }
 
         IHorseData data = IHorseData.of(horse);
@@ -197,6 +283,7 @@ public final class LaneAssistController {
         drawJunctionMarkers(mc, horse, cfg, level);
         drawBridgeMarkers(mc, horse, cfg, level);
         tickTraverseSample(horse);
+        ensureServerGearCap(horse, cfg);
 
         if (toggled) {
             if (armed) {
@@ -764,6 +851,8 @@ public final class LaneAssistController {
 
     private void reset() {
         horseId = NO_HORSE;
+        selectedGearHorseId = NO_HORSE;
+        selectedGearCache = 0;
         // Persistent toggle: stay armed across dismounts/horse changes (the
         // gear starts at halt on the next mount; engagement waits for a gear).
         if (!LaneAssistConfig.get().togglePersistent) {
@@ -969,20 +1058,17 @@ public final class LaneAssistController {
     }
 
     /**
-     * True for screens where lane following simply continues: chat, every
-     * inventory screen - including the horse/mount inventory that the
-     * inventory key opens while riding (missing that one made the horse drive
-     * off straight ahead under cruise while its inventory was open) - and the
-     * pause menu. In multiplayer the world keeps ticking behind the pause
-     * menu, so following continues there too; in singleplayer the game is
-     * paused and no client ticks run at all, which is unchanged.
+     * True when any screen is open. Lane following continues behind every UI
+     * screen (pause menu, chat, inventories, Mod Menu, containers, ...):
+     * disengaging on a screen change left Better Horses' cruise driving
+     * straight ahead under the frozen look direction, which felt broken in
+     * every menu. Toggle/remember keys and the movement-key yield are
+     * already ignored while a screen is open (see tick), so nothing typed
+     * or clicked in a menu can disarm or hand control back. In singleplayer,
+     * Esc pauses the world itself and no client ticks run - unchanged.
      */
     private static boolean isPassiveScreen(Minecraft mc) {
-        return mc.gui.screen() instanceof ChatScreen
-                || mc.gui.screen() instanceof PauseScreen
-                || mc.gui.screen() instanceof InventoryScreen
-                || mc.gui.screen() instanceof AbstractMountInventoryScreen
-                || mc.gui.screen() instanceof CreativeModeInventoryScreen;
+        return mc.gui.screen() != null;
     }
 
     /** Toggle pressed while not riding: with persistent toggle, flip armed for the next mount. */

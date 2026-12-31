@@ -6,6 +6,10 @@ import icy.betterhorses.net.IHorseData;
 import icey.laneassist.GaitPolicy;
 import icey.laneassist.LaneAssistConfig;
 import icey.laneassist.LaneAssistController;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import net.minecraft.world.entity.player.Player;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,6 +28,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(AbstractHorse.class)
 public abstract class AbstractHorseSpeedMixin {
 
+    private static final Identifier CAP_MODIFIER = Identifier.fromNamespaceAndPath(
+            "lane_assist_for_icys_better_horses", "manual_speed_cap");
+
     @Inject(method = "getRiddenSpeed(Lnet/minecraft/world/entity/player/Player;)F",
             at = @At("RETURN"), cancellable = true, require = 0)
     private void laneAssist$capManualSpeed(Player player, CallbackInfoReturnable<Float> cir) {
@@ -31,9 +38,15 @@ public abstract class AbstractHorseSpeedMixin {
         if (!BhHorseKind.managed(horse)) {
             return;
         }
+        // Belt and braces (1.1.2): also clamp via a transient attribute
+        // modifier, because vanilla's getRiddenSpeed reads MOVEMENT_SPEED -
+        // so even if a RETURN-injector ordering quirk ever bypassed the
+        // setReturnValue below, the attribute itself stays capped while a
+        // movement key is held. Removed automatically (transient).
+        updateCapModifier(horse);
         int gear = GaitPolicy.manualSpeedCapGear(
                 LaneAssistConfig.get().capManualSpeedToGear,
-                IHorseData.of(horse).bh_getGaitGear(), BhGears.TOP_GEAR);
+                LaneAssistController.INSTANCE.selectedGear(horse), BhGears.TOP_GEAR);
         if (gear <= 0) {
             // Rolling manual mode at a junction: the horse is deliberately held
             // at walk gear by lane assist, so cap to walk even if the selected
@@ -54,6 +67,70 @@ public abstract class AbstractHorseSpeedMixin {
         float capped = BhGears.riddenSpeed(gear, speed);
         if (capped < speed) {
             cir.setReturnValue(capped);
+            laneAssist$logCapOnce(horse, gear, speed, capped);
         }
+    }
+
+    private static int laneAssist$loggedCapHorse = Integer.MIN_VALUE;
+    private static int laneAssist$loggedCapGear = -1;
+
+    private static void laneAssist$logCapOnce(AbstractHorse horse, int gear, float before, float after) {
+        if (horse.getId() == laneAssist$loggedCapHorse && gear == laneAssist$loggedCapGear) {
+            return;
+        }
+        laneAssist$loggedCapHorse = horse.getId();
+        laneAssist$loggedCapGear = gear;
+        icey.laneassist.LaneAssistForIcys.LOGGER.info(
+                "[lane] speed cap engaged: gear={} {} -> {}", gear, before, after);
+    }
+
+    /** Apply/remove the transient MOVEMENT_SPEED cap modifier for the current cap gear. */
+    private static void updateCapModifier(AbstractHorse horse) {
+        AttributeInstance speedAttr = horse.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speedAttr == null) {
+            return;
+        }
+        // Only during manual pass-through (movement key held): during geared
+        // cruise Better Horses scales the speed itself, and pinning the
+        // attribute there would double-scale it.
+        if (!LaneAssistController.INSTANCE.manualKeyDown(horse)) {
+            speedAttr.removeModifier(CAP_MODIFIER);
+            return;
+        }
+        int gear = GaitPolicy.manualSpeedCapGear(
+                LaneAssistConfig.get().capManualSpeedToGear,
+                LaneAssistController.INSTANCE.selectedGear(horse), BhGears.TOP_GEAR);
+        if (gear <= 0) {
+            gear = LaneAssistController.INSTANCE.resumeGearForCap();
+        }
+        AttributeModifier existing = null;
+        for (AttributeModifier modifier : speedAttr.getModifiers()) {
+            if (CAP_MODIFIER.equals(modifier.id())) {
+                existing = modifier;
+                break;
+            }
+        }
+        if (gear <= 0) {
+            if (existing != null) {
+                speedAttr.removeModifier(CAP_MODIFIER);
+            }
+            return;
+        }
+        // Cap = gear speed fraction of the unmodified attribute base. Vanilla
+        // getRiddenSpeed returns getAttributeValue (base + modifiers), and
+        // BH's own speed handler then applies riddenSpeed(gear, value) on top
+        // during geared cruise - so keep this modifier's amount as the
+        // absolute gear speed using the *base* value, recomputed each call.
+        double base = Math.max(0.0D, speedAttr.getBaseValue());
+        double capValue = Math.min(base, BhGears.riddenSpeed(gear, (float) base));
+        double amount = capValue - base;
+        if (existing != null && Math.abs(existing.amount() - amount) < 1.0E-6D) {
+            return;
+        }
+        if (existing != null) {
+            speedAttr.removeModifier(CAP_MODIFIER);
+        }
+        speedAttr.addTransientModifier(new AttributeModifier(
+                CAP_MODIFIER, amount, AttributeModifier.Operation.ADD_VALUE));
     }
 }

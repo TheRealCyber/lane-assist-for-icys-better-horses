@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.1.1
+
+- Hotfix: manual speed cap (and matching gait animation) work in every state - armed, steering, manual mode,
+  or lane assist off with a gear selected. Two compounding causes, both fixed:
+  - The cap read your selected gear from the synced gait gear, which lags Better Horses' per-tick rewrites
+    while W is held. The add-on now tracks the selected gear itself (whenever the applied gear is non-zero it
+    *is* the selection, kept fresh by normal cruise).
+  - On multiplayer the *server* simulates your horse from Better Horses' gear payloads, and holding W/S makes
+    BH send applied gear 0 (pass-through = full speed on the server), so no purely client-side cap can hold.
+    While a movement key is held, the selected gear is now re-applied through BH's own `apply` path after BH's
+    input tick, so the server's applied gear stays at your selection and its own speed handler caps the horse
+    there. Good news in the log: `[lane] speed cap engaged` / `[lane] server gear cap applied`.
+  - Client-side, the `MOVEMENT_SPEED` attribute is also pinned during pass-through (Better Horses' own
+    `getRiddenSpeed` handler recomputes from its applied gear and would otherwise discard the capped value).
+  - Halt with no key held still reads as halt; nothing changes at a standstill.
+- Lane following no longer stops in *any* menu: pause, Mod Menu, containers, settings - every screen is
+  passive now (keys typed/clicked in menus still can't disarm or hand control back). Previously several
+  screens disengaged steering and left Better Horses cruising straight ahead.
+
 ## 1.1.0
 
 - **Nudges: lane assist learns from your driving.**

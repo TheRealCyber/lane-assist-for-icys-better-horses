@@ -50,7 +50,7 @@ public abstract class BhGaitAnimationMixin {
             return;
         }
         int gear = GaitPolicy.manualSpeedCapGear(LaneAssistConfig.get().capManualSpeedToGear,
-                IHorseData.of(horse).bh_getGaitGear(), BhGears.TOP_GEAR);
+                LaneAssistController.INSTANCE.selectedGear(horse), BhGears.TOP_GEAR);
         if (gear <= 0) {
             // Rolling manual mode: animate at the walk gear the speed cap
             // enforces there (see AbstractHorseSpeedMixin).
