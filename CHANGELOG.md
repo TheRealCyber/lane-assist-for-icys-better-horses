@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0
+
+- **Freecam support**: lane assist now keeps steering and driving the horse while a freecam mod
+  (such as [Freecam](https://modrinth.com/mod/freecam)) has detached the camera. Flying the camera with
+  W/A/S/D no longer counts as manual riding, so it does not trigger the manual-control yield, and lane
+  assist supplies the forward movement that Freecam's dummy player input normally masks (the horse keeps
+  moving and following the road instead of standing still under freecam).
+- Works generically with any freecam that detaches `Minecraft`'s camera entity from the player; Freecam's
+  "Control Player" mode is detected and still treated as real rider input. Halt stays halted, and the
+  synthetic forward drive is only applied while lane assist is steering or in rolling manual junction mode
+  with a selected gait gear; disarming or leaving freecam clears it immediately.
+- The HUD badge also ignores camera-only W/A/S/D presses while a freecam is active (no false "Capped" line).
+- Freecam is not a required dependency and none of its classes are compiled against.
+
 ## 1.1.2.2
 
 - Fixed a multiplayer sync race where `selectedGear` read Better Horses' synced `bh_getGaitGear()` entity data,

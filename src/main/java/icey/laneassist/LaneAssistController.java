@@ -85,6 +85,7 @@ public final class LaneAssistController {
 
     // Rider manual control and diagnostics.
     private boolean riderControl;
+    private boolean freecamInputDriven;
     private IntersectionScanner.Scan lastSeenScan;
     private String lastScanLine;
 
@@ -133,6 +134,59 @@ public final class LaneAssistController {
     /** True while lane assist is actively steering along the lane (HUD "Active"). */
     public boolean isSteering() {
         return engaged && phase != Phase.MANUAL && hasSteerYaw;
+    }
+
+    /**
+     * Whether a freecam-style mod has detached the camera and is using the
+     * movement keys itself. Raw W/A/S/D presses then belong to the camera, not
+     * to the rider, so they must not count as manual input. Freecam's "Control
+     * Player" mode hands the keys back to the rider and is not treated as
+     * freecam camera control.
+     */
+    public static boolean isFreecamCameraActive(Minecraft mc) {
+        if (mc == null || mc.player == null) {
+            return false;
+        }
+        Entity camera = mc.getCameraEntity();
+        boolean detached = camera != null && camera != mc.player;
+        return FreecamPolicy.cameraControlsInput(detached, FreecamCompat.isPlayerControlEnabled());
+    }
+
+    /**
+     * Called from {@code LocalPlayerInputMixin} right after the local player's
+     * input tick. While a freecam owns the movement keys, Better Horses' own
+     * {@code KeyboardInput} mixin no longer runs (freecam swaps in a dummy
+     * input), so the ridden horse stands still. Lane assist supplies the
+     * forward key press and move vector itself while it is steering or rolling
+     * through a junction in manual mode, and clears the input again when it is
+     * not driving (or after dismounting).
+     */
+    public void applyFreecamDrive(LocalPlayer player) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || player == null || player != mc.player) {
+            return;
+        }
+        if (!isFreecamCameraActive(mc)) {
+            freecamInputDriven = false;
+            return;
+        }
+        if (!(player.input instanceof ClientInputAccess input)) {
+            freecamInputDriven = false;
+            return;
+        }
+        Entity vehicle = player.getControlledVehicle();
+        boolean managed = vehicle instanceof AbstractHorse horse
+                && BhHorseKind.managed(horse)
+                && horse.getControllingPassenger() == player;
+        boolean drive = managed && FreecamPolicy.shouldDriveHorse(true, armed, isSteering(),
+                phase == Phase.MANUAL, selectedGear((AbstractHorse) vehicle));
+        if (drive || freecamInputDriven) {
+            input.laneAssist$setForward(drive);
+        }
+        if (drive != freecamInputDriven) {
+            log("FREECAM drive={} managed={} phase={}", drive, managed, phase);
+        }
+        freecamInputDriven = drive;
     }
 
     /** Most recent junction scan, for the saved-junctions screen. */
@@ -999,6 +1053,7 @@ public final class LaneAssistController {
         resolvedZ = 0.0D;
         suppressLockedMessage = false;
         riderControl = false;
+        freecamInputDriven = false;
         lastSeenScan = null;
         clearManualEntry();
         clearYieldEntry();
@@ -1023,7 +1078,17 @@ public final class LaneAssistController {
         }
     }
 
-    private static boolean manualInputDown(Minecraft mc) {
+    /**
+     * Whether the rider is holding a movement key for the horse.
+     *
+     * <p>While a freecam controls the camera (and not in Freecam's "Control
+     * Player" mode), W/A/S/D move the camera, not the horse, so they do not
+     * count as manual input: lane assist keeps steering and does not yield.</p>
+     */
+    static boolean manualInputDown(Minecraft mc) {
+        if (isFreecamCameraActive(mc)) {
+            return false;
+        }
         return mc.options.keyUp.isDown() || mc.options.keyDown.isDown()
                 || mc.options.keyLeft.isDown() || mc.options.keyRight.isDown();
     }

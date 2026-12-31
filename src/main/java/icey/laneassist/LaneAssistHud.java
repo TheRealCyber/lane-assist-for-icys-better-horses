@@ -69,9 +69,8 @@ public final class LaneAssistHud {
         boolean armed = controller.isArmed();
         boolean steering = controller.isSteering();
         boolean manual = controller.isManualMode() || controller.isRiderControl();
-        boolean keysDown = mc.gui.screen() == null && (mc.options.keyUp.isDown()
-                || mc.options.keyDown.isDown() || mc.options.keyLeft.isDown()
-                || mc.options.keyRight.isDown());
+        boolean keysDown = mc.gui.screen() == null
+                && LaneAssistController.manualInputDown(mc);
         int gaitGear = IHorseData.of(horse).bh_getGaitGear();
         int capGear = GaitPolicy.manualSpeedCapGear(cfg.capManualSpeedToGear,
                 gaitGear, BhGears.TOP_GEAR);

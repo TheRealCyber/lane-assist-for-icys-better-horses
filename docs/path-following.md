@@ -9,6 +9,8 @@ only has to steer - the server accepts the resulting vehicle movement.
 |---|---|
 | `LaneAssistController` | Per-tick state machine: arming, path probing, approach/commit/manual phases, W/A/S/D yield, junction memory, gear management, Dangerous Mode cap, messages, last-scan capture |
 | `GaitPolicy` | Pure gear rules for Dangerous Mode and the manual speed cap (unit tested) |
+| `FreecamPolicy` / `FreecamCompat` | Pure freecam input/drive rules (unit tested) and optional soft detection of Freecam's "Control Player" mode |
+| `mixin.ClientInputMixin` / `mixin.LocalPlayerInputMixin` | Supplies forward key press + move vector while a freecam owns the player's input, right after `ClientInput.tick()` |
 | `path.PathProbe` | Finds path blocks under/around the horse (block tag `#lane-assist-for-icys-better-horses:path_blocks`) |
 | `path.LanePath` | Pure lane tracing and target selection (unit tested) |
 | `path.IntersectionScanner` | Pure junction detection, obstacle-split arm merging, longest-road search and remembered-straight override (unit tested) |
@@ -119,6 +121,34 @@ Lookahead grows with the gait (`lookaheadBlocks + max(0, gait - 2)`), so fast ri
 road, which both stabilises the loop and makes it start turning earlier. If the target lands within half a
 block of the horse (very short chain), the current heading is kept instead of computing an angle from a
 near-zero vector - that used to snap the horse to yaw 0 and look like a u-turn.
+
+## Freecam
+
+A freecam mod (for example [Freecam](https://modrinth.com/mod/freecam)) detaches the camera entity from the
+player and uses W/A/S/D to fly that camera. Two things break lane assist in that state, both handled:
+
+1. **Camera keys are not rider input.** `manualInputDown` (and therefore the W/A/S/D yield, the manual speed
+   cap trigger and the HUD's key-down check) returns `false` while `Minecraft.getCameraEntity()` is not the
+   player, unless Freecam's "Control Player" mode is enabled (`FreecamCompat` checks
+   `net.xolt.freecam.Freecam.isPlayerControlEnabled()` by reflection only when the `freecam` mod is loaded).
+   The controller keeps steering and does not show `Manual control - lane assist yielded`.
+2. **The horse still needs forward movement.** Freecam replaces the player's input with a dummy
+   `ClientInput` so the player (and horse) stay still; that also bypasses Better Horses' own
+   `KeyboardInput` mixin. `LocalPlayerInputMixin` runs right after `ClientInput.tick()` in `LocalPlayer.aiStep`
+   and calls `LaneAssistController.applyFreecamDrive`, which uses `ClientInputMixin` to write the same
+   forward key press (`Input.forward = true`) and move vector (`(0, 1)`) Better Horses would have written.
+   This only happens while lane assist is steering or in rolling manual junction mode, is armed, and has a
+   selected gait gear above halt. Otherwise the synthetic input is cleared again, so disarming, dismounting
+   or leaving freecam stops the drive immediately. Halt (gear 0) is never driven, to avoid Better Horses'
+   full-speed pass-through.
+
+The horse itself is still the ordinary controlled vehicle: `LaneAssistController` probes the path with
+`PathProbe` from the horse's own position and yaw, and `BhHorseSteeringMixin` still overrides
+`BhHorseSteering.riddenRotation` with the lane yaw. Freecam only changes what the camera and keyboard read,
+not the horse being steered.
+
+With no freecam mod installed nothing changes: camera entity == player, so `FreecamPolicy.cameraControlsInput`
+is false and the mixins leave the normal input path untouched.
 
 ## Intersections
 
@@ -301,6 +331,10 @@ Disable it with `showHudBadge: false`.
   screens and (in multiplayer) the pause menu no longer pause it (lane following continues while they are
   open) - use free look or another screen to pause the game-side steering, select another gait gear to take
   over, or press `L` to disarm.
+- Under freecam, lane assist drives and steers automatically; at a doubtful junction manual mode still asks
+  the rider to steer, but the freecam camera's mouse/keys turn the camera, not the horse, so the horse keeps
+  walking straight at walk gear until you leave freecam to steer, or a saved nudge picks an arm. With
+  Freecam's "Control Player" mode enabled, W/A/S/D are treated as ordinary rider input as before.
 - The settings screen only appears when Mod Menu is installed. Without it, edit the JSON config file; it is
   re-read on startup (the settings screen is the quickest way to write a fresh file with every key).
 - If Icy's Better Horses or vanilla renames a method a mixin targets, the steering, speed cap or gait
