@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.1.0
+
+- **Nudges: lane assist learns from your driving.**
+  - Junctions: when you steer through rolling manual mode (or override a committed/approach junction with
+    W/A/S/D) and come out on a road, the arm you took is learnt per entry arm - the action bar announces it,
+    e.g. `Nudge learnt: Go left at 751, 213`. Decisions are stored as absolute headings including the scanned
+    arm snapshot; at that junction from that entry the learnt arm wins outright. J key now pins/edits the same
+    per-entry nudge record instead of a separate saved-junction list.
+  - Bridges: drive off the path (under rider control) and rejoin path blocks at the far end, and the driven
+    line is learnt as a bridge nudge - announced as `Nudge learnt: bridge x,y -> x,y`. The polyline is injected
+    as virtual lane cells, so later approaches follow it in either direction, curves included. Detours that
+    never rejoin a path are never learnt.
+  - Saved nudges view (Junctions tab): the 3 nearest nudges first, then all - labels like `Go left at 751, 213`
+    or `Bridge 1402, 194 -> 1410, 210 — in use`. Edit cycles a junction decision through its stored arms (or
+    toggles a bridge), Remove forgets one, Clear all nudges wipes the list. Markers show junctions and dotted
+    bridge lines nearby.
+  - Pre-1.1 saved junctions migrate automatically into straight nudges - nothing to redo.
+  - New `learnNudges` option (default on, Junctions tab): turn learning off anytime; existing nudges remain.
+- Docs: path-following/development/compatibility updated for the nudge framework and jar names
+  (`lane-assist-icys-better-horses-…`, no "for", on disk only).
+
 ## 1.0.1
 
 - Jar files are now named without "for" (`lane-assist-icys-better-horses-…`); the mod id, repository, config

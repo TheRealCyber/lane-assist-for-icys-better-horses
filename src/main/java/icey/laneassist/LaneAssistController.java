@@ -85,6 +85,20 @@ public final class LaneAssistController {
     private IntersectionScanner.Scan lastSeenScan;
     private String lastScanLine;
 
+    // Nudge learning.
+    private LanePath.GridPos manualEntryJunction;
+    private IntersectionScanner.Scan manualScan;
+    private float manualEntryYaw;
+    private boolean manualEntryCaptured;
+    private LanePath.GridPos yieldEntryJunction;
+    private IntersectionScanner.Scan yieldScan;
+    private float yieldEntryYaw;
+    private boolean yieldEntryCaptured;
+    private final List<int[]> traverseCells = new ArrayList<>();
+    private LanePath.GridPos traverseStart;
+    private boolean traverseActive;
+    private boolean traverseSawPathMiss;
+
     // Stuck detection.
     private double lastMoveX;
     private double lastMoveZ;
@@ -181,6 +195,8 @@ public final class LaneAssistController {
         LaneAssistConfig.Data cfg = LaneAssistConfig.get();
 
         drawJunctionMarkers(mc, horse, cfg, level);
+        drawBridgeMarkers(mc, horse, cfg, level);
+        tickTraverseSample(horse);
 
         if (toggled) {
             if (armed) {
@@ -219,6 +235,10 @@ public final class LaneAssistController {
             return;
         }
 
+        if (riderControl) {
+            tickTraverseLearning(horse, cfg, level);
+        }
+
         // Pressing any movement key hands control back to the rider immediately.
         // Releasing the keys lets armed lane assist pick the path up again.
         // Chat and the player inventory are passive screens: lane following
@@ -232,8 +252,20 @@ public final class LaneAssistController {
                 boolean announce = wasActive && !wasRiderControl;
                 if (phase == Phase.COMMITTED && activeScan != null) {
                     markResolved(activeScan.junction().at());
+                    if (cfg.learnNudges) {
+                        yieldEntryJunction = activeScan.junction().at();
+                        yieldScan = activeScan;
+                        yieldEntryYaw = horse.getYRot();
+                        yieldEntryCaptured = true;
+                    }
                 } else if (phase == Phase.APPROACH && approachJunction != null) {
                     markResolved(approachJunction);
+                    if (cfg.learnNudges && approachScan != null) {
+                        yieldEntryJunction = approachJunction;
+                        yieldScan = approachScan;
+                        yieldEntryYaw = horse.getYRot();
+                        yieldEntryCaptured = true;
+                    }
                 }
                 disengage(horse, data, "manual input", true);
                 if (wasActive || wasRiderControl) {
@@ -346,6 +378,11 @@ public final class LaneAssistController {
             } else {
                 message(mc, "message.lane-assist-for-icys-better-horses.locked");
             }
+            if (yieldEntryCaptured && cfg.learnNudges) {
+                learnJunctionFromYield(mc, horse, level, start);
+            }
+            clearYieldEntry();
+            clearTraverse();
             log("ENGAGE horse={} gait={} path={} chain={}", horseId, gait, start.toShortString(), chain.size());
             lastMoveX = horse.getX();
             lastMoveZ = horse.getZ();
@@ -422,6 +459,12 @@ public final class LaneAssistController {
         }
         phase = Phase.MANUAL;
         manualJunction = scan.junction();
+        if (LaneAssistConfig.get().learnNudges) {
+            manualEntryJunction = scan.junction().at();
+            manualScan = scan;
+            manualEntryYaw = horse.getYRot();
+            manualEntryCaptured = true;
+        }
         activeScan = null;
         approachScan = null;
         approachJunction = null;
@@ -589,6 +632,10 @@ public final class LaneAssistController {
             int gear = Math.max(0, resumeGear);
             log("MANUAL resume at={} junction={} dist={} chain={} gear={}",
                     shortPos(horse.blockPosition()), shortPos(at), fmt(distance), chainCells, gear);
+            if (cfg.learnNudges && manualEntryCaptured) {
+                learnJunctionFromManual(mc, horse, level, manualEntryJunction, manualScan, manualEntryYaw);
+                clearManualEntry();
+            }
             message(mc, "message.lane-assist-for-icys-better-horses.path_detected");
             markResolved(at);
             shiftTo(horse, data, gear);
@@ -709,6 +756,10 @@ public final class LaneAssistController {
         stillTicks = 0;
         expectedGait = -1;
         resumeGear = -1;
+        clearManualEntry();
+        clearTraverse();
+        // yieldEntry intentionally survives disengage: re-engagement after a
+        // W/A/S/D yield is what completes that junction learn.
     }
 
     private void reset() {
@@ -740,6 +791,9 @@ public final class LaneAssistController {
         suppressLockedMessage = false;
         riderControl = false;
         lastSeenScan = null;
+        clearManualEntry();
+        clearYieldEntry();
+        clearTraverse();
         stillTicks = 0;
     }
 
@@ -766,10 +820,12 @@ public final class LaneAssistController {
     }
 
     /**
-     * The key the rider pressed to remember the current/nearby junction.
-     * First press saves it as "always go straight"; further presses cycle the
-     * decision through the scanned arms' headings (and back to straight), so
-     * the rider can pick exactly which road to take at that junction.
+     * The key the rider pressed to pin the current/nearby junction decision.
+     * Writes a junction nudge for the current entry: first press saves
+     * "always go straight" from this entry; further presses cycle the
+     * decision through the scanned arms' headings (and back to straight) in
+     * that same nudge record. Learned nudges from actual driving live in the
+     * same list - this key just pins/orders the same decision explicitly.
      */
     private void rememberJunction(Minecraft mc, AbstractHorse horse, LaneAssistConfig.Data cfg, Level level) {
         LanePath.GridPos target = resolveJunctionTarget(horse, cfg, level);
@@ -779,37 +835,41 @@ public final class LaneAssistController {
             return;
         }
         String dimension = dimensionId(level);
-        LaneAssistConfig.JunctionMark mark = LaneAssistConfig.findStraightMark(
-                dimension, target.x(), target.y(), target.z());
-        boolean existed = mark != null;
-        if (!existed) {
-            LaneAssistConfig.rememberStraight(dimension, target.x(), target.y(), target.z());
-            mark = LaneAssistConfig.findStraightMark(dimension, target.x(), target.y(), target.z());
-        }
+        float entryYaw = horse.getYRot();
+        boolean existed = nudgesExistedBefore(dimension, target, entryYaw);
+        LaneAssistConfig.Nudge nudge = LaneAssistConfig.findOrCreateJunctionNudge(
+                dimension, target.x(), target.y(), target.z(), entryYaw);
         List<IntersectionScanner.Arm> arms = armsForTarget(horse, cfg, level, target);
-        if (mark == null || arms.isEmpty()) {
+        if (arms.isEmpty()) {
+            LaneAssistConfig.learnJunctionNudge(dimension, target.x(), target.y(), target.z(),
+                    entryYaw, nudge.preferredYaw, null);
             log("REMEMBER junction={} dimension={} existed={} arms=0", shortPos(target), dimension, existed);
             message(mc, existed ? "message.lane-assist-for-icys-better-horses.junction_already_saved"
                     : "message.lane-assist-for-icys-better-horses.junction_saved");
             return;
         }
-        // Cycle: straight -> arm 1 -> arm 2 -> ... -> straight.
+        // Cycle within this entry's nudge: straight -> arm 1 -> ... -> straight.
         List<Float> choices = new ArrayList<>();
         choices.add(null);
         for (IntersectionScanner.Arm arm : arms) {
             choices.add(arm.yaw());
         }
         int index = 0;
-        if (mark.preferredYaw != null) {
+        if (nudge.preferredYaw != null) {
             for (int i = 1; i < choices.size(); i++) {
-                if (Math.abs(LaneFollower.wrapDegrees(choices.get(i) - mark.preferredYaw)) <= 1.0F) {
+                if (Math.abs(LaneFollower.wrapDegrees(choices.get(i) - nudge.preferredYaw)) <= 1.0F) {
                     index = i;
                     break;
                 }
             }
         }
         Float next = choices.get((index + 1) % choices.size());
-        LaneAssistConfig.setPreferredYaw(mark, next);
+        List<Float> armYaws = new ArrayList<>();
+        for (IntersectionScanner.Arm arm : arms) {
+            armYaws.add(arm.yaw());
+        }
+        LaneAssistConfig.learnJunctionNudge(dimension, target.x(), target.y(), target.z(),
+                entryYaw, next, armYaws);
         log("REMEMBER junction={} dimension={} existed={} preferredYaw={} arms={}",
                 shortPos(target), dimension, existed, next, arms.size());
         if (next == null) {
@@ -818,6 +878,12 @@ public final class LaneAssistController {
             message(mc, "message.lane-assist-for-icys-better-horses.junction_mode_yaw",
                     String.format(java.util.Locale.ROOT, "%.0f", next.doubleValue()));
         }
+    }
+
+    /** True when a nudge already existed for this junction/entry before this press created one. */
+    private boolean nudgesExistedBefore(String dimension, LanePath.GridPos target, float entryYaw) {
+        return LaneAssistConfig.preferredYawForEntry(dimension, target.x(), target.y(), target.z(), entryYaw) != null
+                || LaneAssistConfig.hasJunctionNudge(dimension, target.x(), target.y(), target.z());
     }
 
     /** The junction the remember key should apply to: current scan, recent scan, or an on-demand scan. */
@@ -930,33 +996,243 @@ public final class LaneAssistController {
                 : "message.lane-assist-for-icys-better-horses.disarmed");
     }
 
-    /** Small particle markers over saved junctions near the horse (the visualise toggle). */
+    /** Small particle markers over saved junctions/junction nudges near the horse. */
     private void drawJunctionMarkers(Minecraft mc, AbstractHorse horse, LaneAssistConfig.Data cfg, Level level) {
-        if (!cfg.showJunctionMarkers || cfg.straightJunctions == null || level.getGameTime() % 4L != 0L) {
+        if (!cfg.showJunctionMarkers || level.getGameTime() % 4L != 0L) {
             return;
         }
         String dimension = dimensionId(level);
-        for (LaneAssistConfig.JunctionMark mark : cfg.straightJunctions) {
-            if (mark == null || !dimension.equals(mark.dimension)) {
-                continue;
+        java.util.LinkedHashSet<String> drawn = new java.util.LinkedHashSet<>();
+        java.util.function.Consumer<int[]> marker = cell -> {
+            int x = cell[0];
+            int y = cell[1];
+            int z = cell[2];
+            double dist = horizontalDistance(horse.getX(), horse.getZ(), x + 0.5D, z + 0.5D);
+            if (dist > 64.0D || Math.abs(y - horse.getY()) > 8.0D) {
+                return;
             }
-            double distSq = horizontalDistance(horse.getX(), horse.getZ(),
-                    mark.x + 0.5D, mark.z + 0.5D);
-            if (distSq > 64.0D || Math.abs(mark.y - horse.getY()) > 8.0D) {
-                continue;
+            String key = x + "," + y + "," + z;
+            if (!drawn.add(key)) {
+                return;
             }
             mc.level.addParticle(ParticleTypes.END_ROD,
-                    mark.x + 0.5D, mark.y + 1.8D, mark.z + 0.5D, 0.0D, 0.0D, 0.0D);
+                    x + 0.5D, y + 1.8D, z + 0.5D, 0.0D, 0.0D, 0.0D);
             mc.level.addParticle(ParticleTypes.HAPPY_VILLAGER,
-                    mark.x + 0.5D, mark.y + 1.2D, mark.z + 0.5D, 0.0D, 0.0D, 0.0D);
+                    x + 0.5D, y + 1.2D, z + 0.5D, 0.0D, 0.0D, 0.0D);
+        };
+        if (cfg.straightJunctions != null) {
+            for (LaneAssistConfig.JunctionMark mark : cfg.straightJunctions) {
+                if (mark != null && dimension.equals(mark.dimension)) {
+                    marker.accept(new int[]{mark.x, mark.y, mark.z});
+                }
+            }
         }
+        for (LaneAssistConfig.Nudge nudge : LaneAssistConfig.nudges()) {
+            if (nudge != null && nudge.enabled && LaneAssistConfig.NUDGE_JUNCTION.equals(nudge.kind)
+                    && dimension.equals(nudge.dimension)) {
+                marker.accept(new int[]{nudge.x, nudge.y, nudge.z});
+            }
+        }
+    }
+
+    /** Dotted particle line along learned bridge decks near the horse. */
+    private void drawBridgeMarkers(Minecraft mc, AbstractHorse horse, LaneAssistConfig.Data cfg, Level level) {
+        if (!cfg.showJunctionMarkers || level.getGameTime() % 4L != 0L) {
+            return;
+        }
+        String dimension = dimensionId(level);
+        for (LaneAssistConfig.Nudge nudge : LaneAssistConfig.nudges()) {
+            if (nudge == null || !nudge.enabled || !LaneAssistConfig.NUDGE_BRIDGE.equals(nudge.kind)
+                    || !dimension.equals(nudge.dimension)) {
+                continue;
+            }
+            for (int[] cell : LaneAssistConfig.parsePoints(nudge.points)) {
+                double dist = horizontalDistance(horse.getX(), horse.getZ(), cell[0] + 0.5D, cell[2] + 0.5D);
+                if (dist > 64.0D || Math.abs(cell[1] - horse.getY()) > 8.0D) {
+                    continue;
+                }
+                mc.level.addParticle(ParticleTypes.END_ROD,
+                        cell[0] + 0.5D, cell[1] + 1.5D, cell[2] + 0.5D, 0.0D, 0.0D, 0.0D);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------- nudge learning
+
+    private void clearManualEntry() {
+        manualEntryJunction = null;
+        manualScan = null;
+        manualEntryCaptured = false;
+    }
+
+    private void clearYieldEntry() {
+        yieldEntryJunction = null;
+        yieldScan = null;
+        yieldEntryCaptured = false;
+    }
+
+    private void clearTraverse() {
+        traverseCells.clear();
+        traverseStart = null;
+        traverseActive = false;
+        traverseSawPathMiss = false;
+    }
+
+    /** Sample the driven traverse polyline (cells at least 2 blocks apart). */
+    private void tickTraverseSample(AbstractHorse horse) {
+        if (!traverseActive || traverseStart == null) {
+            return;
+        }
+        int[] last = traverseCells.isEmpty() ? null : traverseCells.get(traverseCells.size() - 1);
+        int bx = horse.blockPosition().getX();
+        int by = horse.blockPosition().getY();
+        int bz = horse.blockPosition().getZ();
+        if (last == null || (last[0] - bx) * (last[0] - bx) + (last[2] - bz) * (last[2] - bz) >= 4) {
+            traverseCells.add(new int[]{bx, by, bz});
+        }
+    }
+
+    /**
+     * Bridge learning state machine, run while the rider has control after a
+     * yield: record the driven cells; when path is re-acquired further along
+     * (and we really left the path in between), store a bridge nudge.
+     */
+    private void tickTraverseLearning(AbstractHorse horse, LaneAssistConfig.Data cfg, Level level) {
+        if (!cfg.learnNudges) {
+            return;
+        }
+        BlockPos path = PathProbe.pathUnder(horse);
+        if (path == null) {
+            traverseSawPathMiss = true;
+            if (!traverseActive) {
+                traverseActive = true;
+                traverseStart = traverseCells.isEmpty() ? grid(horse.blockPosition()) : null;
+            }
+            return;
+        }
+        if (traverseActive && traverseSawPathMiss) {
+            finishTraverse(horse, level, path, cfg);
+        }
+        clearTraverse();
+    }
+
+    private void finishTraverse(AbstractHorse horse, Level level, BlockPos endPath, LaneAssistConfig.Data cfg) {
+        if (traverseStart == null || traverseCells.size() < 3) {
+            return;
+        }
+        LanePath.GridPos start = traverseStart;
+        LanePath.GridPos end = grid(endPath);
+        double length = horizontalDistance(start.centerX(), start.centerZ(), end.centerX(), end.centerZ());
+        if (length < 4.0D || length > 64.0D) {
+            return;
+        }
+        List<int[]> points = new ArrayList<>();
+        points.add(new int[]{start.x(), start.y(), start.z()});
+        for (int[] cell : traverseCells) {
+            points.add(new int[]{cell[0], cell[1], cell[2]});
+        }
+        points.add(new int[]{end.x(), end.y(), end.z()});
+        String dimension = dimensionId(level);
+        boolean changed = LaneAssistConfig.learnBridgeNudge(dimension,
+                LaneAssistConfig.formatPoints(points), start.x(), start.z(), end.x(), end.z());
+        log("BRIDGE learn start={} end={} cells={} changed={}", shortPos(start), shortPos(end), points.size(), changed);
+        if (changed) {
+            message(Minecraft.getInstance(),
+                    "message.lane-assist-for-icys-better-horses.nudge_bridge_learned",
+                    start.x() + ", " + start.z(), end.x() + ", " + end.z());
+        }
+    }
+
+    /** Learn the arm the rider took from manual junction mode (entry arm + exit heading). */
+    private void learnJunctionFromManual(Minecraft mc, AbstractHorse horse, Level level,
+                                         LanePath.GridPos junction, IntersectionScanner.Scan scan, float entryYaw) {
+        float exitYaw = horse.getYRot();
+        Float preferred = null;
+        if (scan != null && !scan.arms().isEmpty()) {
+            preferred = closestArmYaw(scan.arms(), exitYaw);
+        }
+        List<Float> armYaws = armYawsOf(scan);
+        String dimension = dimensionId(level);
+        boolean changed = LaneAssistConfig.learnJunctionNudge(dimension, junction.x(), junction.y(), junction.z(),
+                entryYaw, preferred, armYaws);
+        log("NUDGE learn junction={} entryYaw={} exitYaw={} preferred={} changed={}",
+                shortPos(junction), fmt(entryYaw), fmt(exitYaw), preferred, changed);
+        if (changed) {
+            message(mc, "message.lane-assist-for-icys-better-horses.nudge_junction_learned",
+                    directionWord(entryYaw, exitYaw), junction.x() + ", " + junction.z());
+        }
+    }
+
+    /** Learn the arm the rider took after overriding a committed/approach junction with W/A/S/D. */
+    private void learnJunctionFromYield(Minecraft mc, AbstractHorse horse, Level level, BlockPos reacquired) {
+        if (yieldEntryJunction == null || yieldScan == null) {
+            return;
+        }
+        float exitYaw = horse.getYRot();
+        Float preferred = null;
+        if (!yieldScan.arms().isEmpty()) {
+            preferred = closestArmYaw(yieldScan.arms(), exitYaw);
+        }
+        List<Float> armYaws = armYawsOf(yieldScan);
+        String dimension = dimensionId(level);
+        boolean changed = LaneAssistConfig.learnJunctionNudge(dimension,
+                yieldEntryJunction.x(), yieldEntryJunction.y(), yieldEntryJunction.z(),
+                yieldEntryYaw, preferred, armYaws);
+        log("NUDGE learn yield junction={} entryYaw={} exitYaw={} preferred={} changed={} reacquired={}",
+                shortPos(yieldEntryJunction), fmt(yieldEntryYaw), fmt(exitYaw), preferred, changed,
+                reacquired.toShortString());
+        if (changed) {
+            message(mc, "message.lane-assist-for-icys-better-horses.nudge_junction_learned",
+                    directionWord(yieldEntryYaw, exitYaw),
+                    yieldEntryJunction.x() + ", " + yieldEntryJunction.z());
+        }
+    }
+
+    private static Float closestArmYaw(List<IntersectionScanner.Arm> arms, float yaw) {
+        Float best = null;
+        double bestDiff = Double.MAX_VALUE;
+        for (IntersectionScanner.Arm arm : arms) {
+            double diff = Math.abs(LaneFollower.wrapDegrees(arm.yaw() - yaw));
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = arm.yaw();
+            }
+        }
+        return best;
+    }
+
+    private static List<Float> armYawsOf(IntersectionScanner.Scan scan) {
+        List<Float> yaws = new ArrayList<>();
+        if (scan != null) {
+            for (IntersectionScanner.Arm arm : scan.arms()) {
+                yaws.add(arm.yaw());
+            }
+        }
+        return yaws;
+    }
+
+    /** "left" / "right" / "straight" / "back" for entry -> exit heading change. */
+    private static String directionWord(float entryYaw, float exitYaw) {
+        double turn = LaneAssistConfig.wrapDeg(exitYaw - entryYaw);
+        double abs = Math.abs(turn);
+        if (abs <= 45.0) {
+            return "straight";
+        }
+        if (abs >= 135.0) {
+            return "back";
+        }
+        return turn > 0 ? "right" : "left";
     }
 
     private static String dimensionId(Level level) {
         return level.dimension().identifier().toString();
     }
 
-    /** Apply a remembered "go straight" choice to a scan of that junction. */
+    /**
+     * Apply a learned/pinned junction nudge to a scan, per entry arm: a
+     * preferred heading wins outright; a straight entry takes the arm closest
+     * to the incoming travel direction.
+     */
     private static IntersectionScanner.Scan applyJunctionMemory(Level level, IntersectionScanner.Scan scan,
                                                                 List<LanePath.GridPos> chain, float horseYaw) {
         if (scan == null) {
@@ -964,15 +1240,19 @@ public final class LaneAssistController {
         }
         LanePath.GridPos at = scan.junction().at();
         String dimension = dimensionId(level);
-        Float preferredYaw = LaneAssistConfig.preferredYawFor(dimension, at.x(), at.y(), at.z());
-        if (preferredYaw != null) {
-            return IntersectionScanner.preferHeading(scan, preferredYaw, "remembered heading");
-        }
-        if (!LaneAssistConfig.isRememberedStraight(dimension, at.x(), at.y(), at.z())) {
-            return scan;
-        }
         float travelYaw = incomingYaw(chain, scan.junction().chainIndex(), horseYaw);
-        return IntersectionScanner.preferStraight(scan, travelYaw);
+        if (LaneAssistConfig.hasJunctionNudge(dimension, at.x(), at.y(), at.z())) {
+            Float preferredYaw = LaneAssistConfig.preferredYawForEntry(dimension, at.x(), at.y(), at.z(), travelYaw);
+            if (preferredYaw != null) {
+                return IntersectionScanner.preferHeading(scan, preferredYaw, "nudge heading");
+            }
+            return IntersectionScanner.preferStraight(scan, travelYaw);
+        }
+        Float legacyYaw = LaneAssistConfig.preferredYawFor(dimension, at.x(), at.y(), at.z());
+        if (legacyYaw != null) {
+            return IntersectionScanner.preferHeading(scan, legacyYaw, "remembered heading");
+        }
+        return scan;
     }
 
     private static float incomingYaw(List<LanePath.GridPos> chain, int chainIndex, float fallbackYaw) {
@@ -999,31 +1279,60 @@ public final class LaneAssistController {
     }
 
     private LanePath.PathView view(Level level) {
-        return new CachedView(level);
+        CachedView view = new CachedView(level);
+        view.loadBridgeCells(level);
+        return view;
     }
 
     /**
      * Lane view with a per-tick cache. Trace and junction scan look at the same
      * blocks many times in one tick; each block is read from the world once.
+     * Learned bridge polylines are injected as virtual path cells (with the
+     * deck block's own surface top where the chunk is loaded), so the trace
+     * and scanner flow over bridges they have learned - in either direction.
      */
     private static final class CachedView implements LanePath.PathView {
         private final Level level;
         private final java.util.Map<LanePath.GridPos, PathProbe.Surface> surfaces = new java.util.HashMap<>();
         private final java.util.Map<LanePath.GridPos, Double> tops = new java.util.HashMap<>();
         private final java.util.Map<LanePath.GridPos, Boolean> known = new java.util.HashMap<>();
+        private final java.util.Set<LanePath.GridPos> bridgeCells = new java.util.HashSet<>();
 
         private CachedView(Level level) {
             this.level = level;
         }
 
-        private PathProbe.Surface surface(LanePath.GridPos pos) {
-            return surfaces.computeIfAbsent(pos, p -> {
-                BlockPos block = block(p);
-                if (!level.hasChunkAt(block)) {
-                    return PathProbe.Surface.NONE;
+        private void loadBridgeCells(Level level) {
+            String dimension = dimensionId(level);
+            for (LaneAssistConfig.Nudge nudge : LaneAssistConfig.nudges()) {
+                if (nudge == null || !nudge.enabled || !LaneAssistConfig.NUDGE_BRIDGE.equals(nudge.kind)
+                        || !dimension.equals(nudge.dimension)) {
+                    continue;
                 }
-                return PathProbe.surfaceAt(level, block);
-            });
+                for (int[] cell : LaneAssistConfig.parsePoints(nudge.points)) {
+                    bridgeCells.add(new LanePath.GridPos(cell[0], cell[1], cell[2]));
+                }
+            }
+        }
+
+        private PathProbe.Surface surface(LanePath.GridPos pos) {
+            PathProbe.Surface cached = surfaces.get(pos);
+            if (cached != null) {
+                return cached;
+            }
+            PathProbe.Surface result;
+            if (bridgeCells.contains(pos)) {
+                result = PathProbe.Surface.PATH;
+            } else {
+                BlockPos block = block(pos);
+                if (!level.hasChunkAt(block)) {
+                    result = PathProbe.Surface.NONE;
+                } else {
+                    result = PathProbe.surfaceAt(level, block);
+                }
+            }
+            surfaces.put(pos, result);
+            return result;
         }
 
         @Override
@@ -1038,18 +1347,26 @@ public final class LaneAssistController {
 
         @Override
         public double surfaceTop(LanePath.GridPos pos) {
-            return tops.computeIfAbsent(pos, p -> {
-                BlockPos block = block(p);
-                if (!level.hasChunkAt(block)) {
-                    return (double) block.getY();
-                }
-                return PathProbe.surfaceTop(level, block);
-            });
+            Double cached = tops.get(pos);
+            if (cached != null) {
+                return cached;
+            }
+            BlockPos block = block(pos);
+            double result = level.hasChunkAt(block)
+                    ? PathProbe.surfaceTop(level, block)
+                    : (double) block.getY();
+            tops.put(pos, result);
+            return result;
         }
 
         @Override
         public boolean isKnown(LanePath.GridPos pos) {
-            return known.computeIfAbsent(pos, p -> level.hasChunkAt(block(p)));
+            Boolean cached = known.get(pos);
+            if (cached == null) {
+                cached = level.hasChunkAt(block(pos)) || bridgeCells.contains(pos);
+                known.put(pos, cached);
+            }
+            return cached;
         }
     }
 

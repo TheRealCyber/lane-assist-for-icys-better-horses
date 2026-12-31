@@ -26,6 +26,36 @@ public final class LaneAssistConfig {
 
     private static Data data = new Data();
 
+    /**
+     * One-time upgrade: pre-1.1 {@code straightJunctions} marks become
+     * straight junction nudges (entry-agnostic), so saved junctions and the
+     * J-key decisions keep working inside the nudges list.
+     */
+    private static void migrateStraightJunctions(Data loaded) {
+        if (loaded.straightJunctions == null || loaded.straightJunctions.isEmpty()) {
+            return;
+        }
+        boolean migrated = false;
+        for (JunctionMark mark : loaded.straightJunctions) {
+            if (mark == null) {
+                continue;
+            }
+            Nudge nudge = new Nudge();
+            nudge.kind = NUDGE_JUNCTION;
+            nudge.dimension = mark.dimension;
+            nudge.x = mark.x;
+            nudge.y = mark.y;
+            nudge.z = mark.z;
+            nudge.entryYaw = null;
+            nudge.preferredYaw = mark.preferredYaw;
+            loaded.nudges.add(nudge);
+            migrated = true;
+        }
+        if (migrated) {
+            loaded.straightJunctions = new ArrayList<>();
+        }
+    }
+
     private LaneAssistConfig() {}
 
     public static Data get() {
@@ -53,6 +83,10 @@ public final class LaneAssistConfig {
                         if (data.excludedPathBlocks == null) {
                             data.excludedPathBlocks = new ArrayList<>();
                         }
+                        if (data.nudges == null) {
+                            data.nudges = new ArrayList<>();
+                        }
+                        migrateStraightJunctions(data);
                     }
                 }
             } else {
@@ -99,24 +133,288 @@ public final class LaneAssistConfig {
     /** Vertical tolerance (blocks) for matching a remembered junction. */
     public static final int JUNCTION_MATCH_Y = 2;
 
-    /** Remember the junction at {@code pos} as "always go straight". Returns false if already saved. */
-    public static boolean rememberStraight(String dimension, int x, int y, int z) {
-        if (data.straightJunctions == null) {
-            data.straightJunctions = new ArrayList<>();
+    // ------------------------------------------------------------------ nudges
+
+    /** Kinds of learned nudge: a junction decision, or a bridge traverse. */
+    public static final String NUDGE_JUNCTION = "junction";
+    public static final String NUDGE_BRIDGE = "bridge";
+
+    /**
+     * One learned nudge. Junction nudges are per entry arm (the arm you came in
+     * on): {@code entryYaw} identifies it, {@code preferredYaw} is the absolute
+     * heading taken (null = always go straight from that entry), and
+     * {@code armYaws} snapshots the scanned arms so the decision can be edited
+     * later without riding there. Bridge nudges carry the driven polyline in
+     * {@code points} (sampled cells, first/last are the path endpoints).
+     */
+    public static final class Nudge {
+        public String kind = NUDGE_JUNCTION;
+        public String dimension = "";
+        public int x;
+        public int y;
+        public int z;
+        /** Junction entry identified by the arm heading you arrived on (junctions only). */
+        public Float entryYaw;
+        /** Absolute heading taken (junctions only; null = straight from this entry). */
+        public Float preferredYaw;
+        /** Scanned arm headings snapshot (junctions only). */
+        public List<Float> armYaws = new ArrayList<>();
+        /** Driven polyline cells "x,y,z;x,y,z;..." (bridges only). */
+        public String points = "";
+        /** Whether this nudge applies (bridges can be disabled instead of deleted). */
+        public boolean enabled = true;
+        /** Bridge far endpoint (bridges only; x/y/z hold the near endpoint). */
+        public int x2;
+        public int z2;
+    }
+
+    /** All nudges (junctions + bridges) in config order. */
+    public static List<Nudge> nudges() {
+        if (data.nudges == null) {
+            data.nudges = new ArrayList<>();
         }
-        if (findStraight(dimension, x, y, z) != null) {
+        return data.nudges;
+    }
+
+    /** Wrap an angle to [-180, 180). */
+    public static double wrapDeg(double deg) {
+        double w = (deg + 180.0) % 360.0;
+        if (w < 0) {
+            w += 360.0;
+        }
+        return w - 180.0;
+    }
+
+    private static boolean sameJunctionPos(Nudge n, String dimension, int x, int y, int z) {
+        if (n == null || !dimension.equals(n.dimension) || Math.abs(n.y - y) > JUNCTION_MATCH_Y) {
             return false;
         }
-        data.straightJunctions.add(new JunctionMark(dimension, x, y, z));
+        double dx = n.x - x;
+        double dz = n.z - z;
+        return dx * dx + dz * dz <= JUNCTION_MATCH_RADIUS * JUNCTION_MATCH_RADIUS;
+    }
+
+    /**
+     * The junction nudge for this junction + entry arm (entry headings within
+     * 30 degrees count as the same arm), creating a straight placeholder when
+     * absent. Entry {@code null} matches any entry (null-preference only).
+     */
+    public static Nudge findOrCreateJunctionNudge(String dimension, int x, int y, int z, Float entryYaw) {
+        Nudge fallback = null;
+        for (Nudge n : nudges()) {
+            if (!NUDGE_JUNCTION.equals(n.kind) || !sameJunctionPos(n, dimension, x, y, z)) {
+                continue;
+            }
+            if (entryYaw == null || n.entryYaw == null) {
+                if (fallback == null) {
+                    fallback = n;
+                }
+                continue;
+            }
+            if (Math.abs(wrapDeg(n.entryYaw - entryYaw)) <= 30.0) {
+                return n;
+            }
+        }
+        if (entryYaw == null) {
+            return fallback;
+        }
+        Nudge created = new Nudge();
+        created.kind = NUDGE_JUNCTION;
+        created.dimension = dimension;
+        created.x = x;
+        created.y = y;
+        created.z = z;
+        created.entryYaw = entryYaw;
+        nudges().add(created);
+        return created;
+    }
+
+    /** The straight-placeholder junction nudge at a position, or null. */
+    public static Nudge findJunctionNudge(String dimension, int x, int y, int z) {
+        return findOrCreateJunctionNudge(dimension, x, y, z, null);
+    }
+
+    /**
+     * Record/replace a junction decision for an entry arm. {@code preferredYaw}
+     * null means always straight from that entry. {@code armYaws} is the scan
+     * snapshot used to offer choices later. Returns true when new/changed.
+     */
+    public static boolean learnJunctionNudge(String dimension, int x, int y, int z, Float entryYaw,
+                                             Float preferredYaw, List<Float> armYaws) {
+        Nudge n = findOrCreateJunctionNudge(dimension, x, y, z, entryYaw);
+        boolean changed = !java.util.Objects.equals(n.preferredYaw, preferredYaw)
+                || (armYaws != null && !armYaws.isEmpty() && !armYaws.equals(n.armYaws))
+                || (n.entryYaw == null && entryYaw != null);
+        n.preferredYaw = preferredYaw;
+        if (armYaws != null && !armYaws.isEmpty()) {
+            n.armYaws = new ArrayList<>(armYaws);
+        }
+        save();
+        return changed;
+    }
+
+    /**
+     * Absolute (or straight) decision for a scan at a junction approached with
+     * {@code travelYaw}: the matching entry's preferred heading when set, else
+     * the entry nudge itself (straight). Null when nothing is remembered.
+     */
+    public static Float preferredYawForEntry(String dimension, int x, int y, int z, float travelYaw) {
+        Nudge bestSpecific = null;
+        double bestDiff = Double.MAX_VALUE;
+        Nudge entryAgnostic = null;
+        for (Nudge n : nudges()) {
+            if (!NUDGE_JUNCTION.equals(n.kind) || !sameJunctionPos(n, dimension, x, y, z)) {
+                continue;
+            }
+            if (n.entryYaw == null) {
+                if (entryAgnostic == null) {
+                    entryAgnostic = n;
+                }
+                continue;
+            }
+            double diff = Math.abs(wrapDeg(n.entryYaw - travelYaw));
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                bestSpecific = n;
+            }
+        }
+        if (bestSpecific != null && bestDiff <= 45.0) {
+            return bestSpecific.preferredYaw;
+        }
+        return entryAgnostic == null ? null : entryAgnostic.preferredYaw;
+    }
+
+    /** Whether any enabled junction nudge exists near a position. */
+    public static boolean hasJunctionNudge(String dimension, int x, int y, int z) {
+        for (Nudge n : nudges()) {
+            if (NUDGE_JUNCTION.equals(n.kind) && n.enabled && sameJunctionPos(n, dimension, x, y, z)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Replace the bridge nudge between two endpoints, or add a new one. Returns true when new/changed. */
+    public static boolean learnBridgeNudge(String dimension, String points, int x1, int z1, int x2, int z2) {
+        for (Nudge n : nudges()) {
+            if (!NUDGE_BRIDGE.equals(n.kind) || !dimension.equals(n.dimension) || n.points == null || n.points.isEmpty()) {
+                continue;
+            }
+            int[] ends = bridgeEnds(n.points);
+            if (ends == null) {
+                continue;
+            }
+            boolean sameEnds = (near(ends[0], ends[1], x1, z1) && near(ends[2], ends[3], x2, z2))
+                    || (near(ends[0], ends[1], x2, z2) && near(ends[2], ends[3], x1, z1));
+            if (sameEnds) {
+                boolean changed = !points.equals(n.points) || !n.enabled;
+                n.points = points;
+                n.enabled = true;
+                save();
+                return changed;
+            }
+        }
+        Nudge created = new Nudge();
+        created.kind = NUDGE_BRIDGE;
+        created.dimension = dimension;
+        if (!points.isEmpty()) {
+            int firstComma = points.indexOf(';');
+            String first = firstComma >= 0 ? points.substring(0, firstComma) : points;
+            int lastSemi = points.lastIndexOf(';');
+            String last = lastSemi >= 0 && lastSemi + 1 < points.length() ? points.substring(lastSemi + 1) : first;
+            int[] a = parseCell(first);
+            int[] b = parseCell(last);
+            if (a != null) {
+                created.x = a[0];
+                created.y = a[1];
+                created.z = a[2];
+            }
+            if (b != null) {
+                created.x2 = b[0];
+                created.z2 = b[2];
+            }
+        }
+        created.points = points;
+        nudges().add(created);
         save();
         return true;
     }
 
-    public static boolean isRememberedStraight(String dimension, int x, int y, int z) {
-        return findStraight(dimension, x, y, z) != null;
+    private static boolean near(int ax, int az, int bx, int bz) {
+        return Math.abs(ax - bx) <= 2 && Math.abs(az - bz) <= 2;
     }
 
-    /** The saved mark near a position, or {@code null} when the junction is not remembered. */
+    /** First/last cell (x,z) of a bridge polyline, or null when unparseable. */
+    public static int[] bridgeEnds(String points) {
+        if (points == null || points.isEmpty()) {
+            return null;
+        }
+        int firstComma = points.indexOf(';');
+        String first = firstComma >= 0 ? points.substring(0, firstComma) : points;
+        int lastSemi = points.lastIndexOf(';');
+        String last = lastSemi >= 0 && lastSemi + 1 < points.length() ? points.substring(lastSemi + 1) : first;
+        int[] a = parseCell(first);
+        int[] b = parseCell(last);
+        if (a == null || b == null) {
+            return null;
+        }
+        return new int[]{a[0], a[2], b[0], b[2]};
+    }
+
+    /** Parse one "x,y,z" cell. */
+    public static int[] parseCell(String cell) {
+        if (cell == null) {
+            return null;
+        }
+        String[] parts = cell.split(",");
+        if (parts.length != 3) {
+            return null;
+        }
+        try {
+            return new int[]{Integer.parseInt(parts[0].trim()), Integer.parseInt(parts[1].trim()),
+                    Integer.parseInt(parts[2].trim())};
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /** Parse a bridge polyline into cells, skipping malformed entries. */
+    public static List<int[]> parsePoints(String points) {
+        List<int[]> cells = new ArrayList<>();
+        if (points == null || points.isEmpty()) {
+            return cells;
+        }
+        for (String cell : points.split(";")) {
+            int[] parsed = parseCell(cell);
+            if (parsed != null) {
+                cells.add(parsed);
+            }
+        }
+        return cells;
+    }
+
+    /** Format cells as a bridge polyline. */
+    public static String formatPoints(List<int[]> cells) {
+        StringBuilder builder = new StringBuilder();
+        for (int[] cell : cells) {
+            if (builder.length() > 0) {
+                builder.append(';');
+            }
+            builder.append(cell[0]).append(',').append(cell[1]).append(',').append(cell[2]);
+        }
+        return builder.toString();
+    }
+
+    /** Whether any junction is remembered at a position (straight or specific heading). */
+    public static boolean rememberStraight(String dimension, int x, int y, int z) {
+        return hasJunctionNudge(dimension, x, y, z) || findStraight(dimension, x, y, z) != null;
+    }
+
+    public static boolean isRememberedStraight(String dimension, int x, int y, int z) {
+        return hasJunctionNudge(dimension, x, y, z);
+    }
+
+    /** The saved mark near a position (straightJunctions legacy list), or null. */
     public static JunctionMark findStraightMark(String dimension, int x, int y, int z) {
         return findStraight(dimension, x, y, z);
     }
@@ -136,19 +434,28 @@ public final class LaneAssistConfig {
             return;
         }
         mark.preferredYaw = preferredYaw;
+        Nudge nudge = findJunctionNudge(mark.dimension, mark.x, mark.y, mark.z);
+        if (nudge != null) {
+            nudge.preferredYaw = preferredYaw;
+        }
         save();
     }
 
-    /** Forget one saved junction and persist the change. */
+    /** Forget one saved junction (and its nudges) and persist the change. */
     public static boolean removeStraight(JunctionMark mark) {
-        if (mark == null || data.straightJunctions == null) {
+        if (mark == null) {
             return false;
         }
-        boolean removed = data.straightJunctions.remove(mark);
-        if (removed) {
+        boolean removed = false;
+        if (data.straightJunctions != null) {
+            removed = data.straightJunctions.remove(mark);
+        }
+        boolean removedNudges = nudges().removeIf(n -> NUDGE_JUNCTION.equals(n.kind)
+                && sameJunctionPos(n, mark.dimension, mark.x, mark.y, mark.z));
+        if (removed || removedNudges) {
             save();
         }
-        return removed;
+        return removed || removedNudges;
     }
 
     private static JunctionMark findStraight(String dimension, int x, int y, int z) {
@@ -284,6 +591,13 @@ public final class LaneAssistConfig {
          */
         public boolean slabsAsRoad = true;
 
+        /**
+         * Learn nudges from your driving: junction decisions you make in manual
+         * mode, and bridge traverses you drive end to end. Always announced in
+         * the action bar; turn off to stop learning (existing nudges remain).
+         */
+        public boolean learnNudges = true;
+
         /** Ticks without progress before lane assist releases the horse. */
         public int stuckReleaseTicks = 40;
 
@@ -300,8 +614,14 @@ public final class LaneAssistConfig {
         /** Mark saved junctions nearby with particles while riding (visualise remembered junctions). */
         public boolean showJunctionMarkers = true;
 
-        /** Junctions the rider marked with the remember-junction key (always go straight). */
+        /**
+         * Legacy pre-1.1 saved junctions; migrated into {@link #nudges} on load
+         * and kept empty afterwards (field retained so old files still parse).
+         */
         public List<JunctionMark> straightJunctions = new ArrayList<>();
+
+        /** Learned nudges: junction decisions (per entry arm) and bridge traverses. */
+        public List<Nudge> nudges = new ArrayList<>();
 
         /**
          * Extra block ids (for example {@code minecraft:stone_bricks}) counted as

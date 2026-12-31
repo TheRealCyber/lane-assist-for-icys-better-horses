@@ -4,8 +4,8 @@
 
 | Minecraft | Jar | Status |
 |---|---|---|
-| **26.3** | `lane-assist-icys-better-horses-1.0.1.jar` (main) | Primary target; compiled and tested against 26.3 |
-| **26.4 / 26.4.1** | `lane-assist-icys-better-horses-1.0.1-mc26.4.jar` | Separate build; `fabric.mod.json` ranges are tightened per jar (`>=26.3 <26.4` / `>=26.4 <26.5`) so the wrong jar fails loudly instead of mysteriously |
+| **26.3** | `lane-assist-icys-better-horses-1.1.0.jar` (main) | Primary target; compiled and tested against 26.3 |
+| **26.4 / 26.4.1** | `lane-assist-icys-better-horses-1.1.0-mc26.4.jar` | Separate build; `fabric.mod.json` ranges are tightened per jar (`>=26.3 <26.4` / `>=26.4 <26.5`) so the wrong jar fails loudly instead of mysteriously |
 
 Jar *filenames* omit "for" (`archives_base_name`); the mod id and everything inside keep the full name.
 

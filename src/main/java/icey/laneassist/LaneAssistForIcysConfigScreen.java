@@ -407,15 +407,17 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
         return switch (selected) {
             case INTERSECTIONS -> List.of(new ActionButton(
                     Component.translatable(PREFIX + "action.manage_junctions",
-                            draft.straightJunctions == null ? 0 : draft.straightJunctions.size()),
+                            draft.nudges == null ? 0 : draft.nudges.size()),
                     PREFIX + "action.manage_junctions.tooltip",
                     () -> minecraft.execute(() -> minecraft.gui.setScreen(new JunctionListScreen(this, draft)))),
                     new ActionButton(
                     Component.translatable(PREFIX + "action.clear_junctions",
-                            draft.straightJunctions == null ? 0 : draft.straightJunctions.size()),
+                            (draft.nudges == null ? 0 : draft.nudges.size())
+                                    + (draft.straightJunctions == null ? 0 : draft.straightJunctions.size())),
                     PREFIX + "action.clear_junctions.tooltip",
                     () -> minecraft.execute(() -> {
                         draft.straightJunctions = new ArrayList<>();
+                        draft.nudges = new ArrayList<>();
                         statusMessage = Component.translatable(PREFIX + "action.junctions_cleared");
                         rebuildWidgets();
                     })));
@@ -460,6 +462,8 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                 draft.intersectionClearBlocks = defaults.intersectionClearBlocks;
                 draft.intersectionMergeBlocks = defaults.intersectionMergeBlocks;
                 draft.manualPathMinBlocks = defaults.manualPathMinBlocks;
+                draft.learnNudges = defaults.learnNudges;
+                draft.nudges = new ArrayList<>();
             }
             case LANE_KEEPING -> {
                 draft.lookaheadBlocks = defaults.lookaheadBlocks;
@@ -470,6 +474,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                 draft.maxStepUp = defaults.maxStepUp;
                 draft.maxStepDown = defaults.maxStepDown;
                 draft.stuckReleaseTicks = defaults.stuckReleaseTicks;
+                draft.slabsAsRoad = defaults.slabsAsRoad;
                 draft.extraPathBlocks = new ArrayList<>();
                 draft.excludedPathBlocks = new ArrayList<>();
             }
@@ -516,7 +521,9 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                     intSlider(selected, "intersectionMergeBlocks", 0, 32, 1, "unit.blocks",
                             draft.intersectionMergeBlocks, value -> draft.intersectionMergeBlocks = value),
                     intSlider(selected, "manualPathMinBlocks", 2, 10, 1, "unit.blocks",
-                            draft.manualPathMinBlocks, value -> draft.manualPathMinBlocks = value));
+                            draft.manualPathMinBlocks, value -> draft.manualPathMinBlocks = value),
+                    toggle(selected, "learnNudges", draft.learnNudges,
+                            value -> draft.learnNudges = value));
             case LANE_KEEPING -> List.of(
                     intSlider(selected, "lookaheadBlocks", 2, 10, 1, "unit.blocks",
                             draft.lookaheadBlocks, value -> draft.lookaheadBlocks = value),
@@ -533,7 +540,9 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                     doubleSlider(selected, "maxStepDown", 0.5D, 3.0D, 0.25D, 2, "unit.blocks",
                             draft.maxStepDown, value -> draft.maxStepDown = value),
                     intSlider(selected, "stuckReleaseTicks", 10, 120, 5, "unit.ticks",
-                            draft.stuckReleaseTicks, value -> draft.stuckReleaseTicks = value));
+                            draft.stuckReleaseTicks, value -> draft.stuckReleaseTicks = value),
+                    toggle(selected, "slabsAsRoad", draft.slabsAsRoad,
+                            value -> draft.slabsAsRoad = value));
             case GEARS -> List.of(
                     toggle(selected, "cornerGearDown", draft.cornerGearDown, value -> draft.cornerGearDown = value),
                     doubleSlider(selected, "cornerGearDownAngle", 5.0D, 45.0D, 1.0D, 0, "unit.degrees",

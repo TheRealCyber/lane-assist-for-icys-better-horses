@@ -19,7 +19,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 - **Real intersection detection** - straight roads, wide roads, plain bends and slab bumps are never mistaken for junctions; only a road that actually branches into two or more ways (T, Y, crossroads) counts.
 - **Obstacle-split merging** - outgoing arms that rejoin within `intersectionMergeBlocks` (default 16 blocks) count as one road split around an obstacle such as a stall, post or small island, instead of two tied choices. A simple split that rejoins is not a junction at all. Set to 0 to disable merging.
 - **Longest-road pick** - at a junction the horse slows to walk, follows each outgoing arm as far as it can (`intersectionScanBlocks`, default 64) and automatically takes the longest continuous road when it wins clearly.
-- **Junction memory ("always go straight")** - press `J` near a scanned junction to remember it as always straight; press `J` again to cycle the decision through the scanned arms (take a specific yaw) and back. At a remembered junction lane assist takes that arm even if the roads are tied or another road is longer. Saved junctions show as particle markers nearby (toggleable), are listed with their decision on the **Saved junctions** screen (Junctions tab) where you can change or remove them one by one, and persist in the config per dimension.
+- **Nudges: it learns your decisions** - steer through a doubtful junction yourself and lane assist remembers the arm you took *from that entry* (`Nudge learnt: Go left at 751, 213`); drive a bridge end to end and it remembers the line, following it (either direction) next time. Press `J` to pin/cycle a junction decision manually into the same record. All nudges live on the **Saved nudges** screen (nearest 3 first) where you can edit or remove them, are marked in-world nearby, and persist per dimension. Toggle learning anytime with `learnNudges`.
 - **Rolling manual mode** - if the roads are tied, still running at the scan limit, or run into an unloaded chunk, the horse does **not** stop. It keeps walking at the lowest gear, shows `Manual mode - steer onto a road`, and leaves steering to you. As soon as you are clear of the junction and heading down a lane, `Path detected` appears and lane assist snaps straight back on, restoring your gear. If you never touch the controls on a straight road, it simply walks through and picks the lane up on the other side.
 - **Dangerous Mode (off by default)** - while lane assist is armed, gallop (the top gear) is not allowed. Shifting to gallop drops the horse to canter automatically and shows `Max Speed not allowed with Dangerous Mode off`. Turn Dangerous Mode on in the settings screen to allow gallop again.
 - **Manual W/A/S/D yield** - pressing `W`, `A`, `S` or `D` while lane assist is steering hands control straight back to you (`Manual control - lane assist yielded`), restores your gear and keeps lane assist armed. Release the keys and it re-engages once a lane is caught. An approach/commit junction is marked resolved when you take over, so it does not immediately grab the reins again.
@@ -57,7 +57,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 
 While armed, lane assist engages by itself when the horse is cruising on a path. Pressing `W`, `A`, `S` or `D` while it is steering immediately hands control back to you and restores your gear; releasing the keys lets armed lane assist re-engage once a lane is caught. Pressing `L` disarms it. With **Remember armed state** on (default), lane assist stays armed when you dismount: remount at halt, select a gear, and it re-engages by itself - and the toggle key works off-horse too. With lane assist off, `capManualSpeedToGear` still caps manual `W/A/S/D` speed to the last selected gait gear. In manual mode at an intersection the horse keeps walking at walk gear while you steer onto a road (`S` brakes/backs up rather than cancelling, and `L` disarms and restores your previous gear). Choosing trot or a higher gear during manual mode also counts as taking over.
 
-Press `J` when a junction is being scanned (or within about 32 blocks of the last scan) to save it as always straight. Press `J` again at the same junction to cycle the decision through the scanned arms' headings (the action bar shows e.g. `Junction decision: take yaw -146°`), and once more to return to always straight. At a remembered junction lane assist takes that arm regardless of arm length, ties or open ends. Saved junctions are stored in the config's `straightJunctions` list, marked with particles nearby while riding, and can be viewed, changed or removed individually on the **Saved junctions** screen (Junctions tab) - or all cleared there. If both lane-assist keys are bound to the same physical key, the toggle wins and no remember attempt is made.
+Press `J` when a junction is being scanned (or within about 32 blocks of the last scan) to pin this entry's decision as always straight; press `J` again to cycle it through the scanned arms' headings and back. Driving through junctions and bridges yourself teaches the same records automatically (with an action-bar notice). Nudges are stored in the config's `nudges` list, marked with particles nearby while riding, and can be viewed, edited or removed on the **Saved nudges** screen (Junctions tab) - nearest 3 first - or all cleared there. If both lane-assist keys are bound to the same physical key, the toggle wins and no remember attempt is made.
 
 ## Configuration
 
@@ -94,7 +94,8 @@ With Mod Menu installed, open the mod list and click the settings button next to
 | `slabsAsRoad` | `true` | Full top slabs (double/top) and full-height stairs count as road, so slab bridge decks are followed |
 | `capManualSpeedToGear` | `true` | Cap manual W/A/S/D speed to the last selected gear (works with lane assist on or off) |
 | `showHudBadge` | `true` | Show the state badge next to the hotbar |
-| `showJunctionMarkers` | `true` | Mark saved junctions nearby with particles while riding |
+| `showJunctionMarkers` | `true` | Mark saved junctions/bridges nearby with particles while riding |
+| `learnNudges` | `true` | Learn junction decisions and bridge traverses from your driving (announced in the action bar) |
 | `extraPathBlocks` | `[]` | Extra block ids counted as road (Road Blocks selector, Lane Keeping tab) |
 | `excludedPathBlocks` | `[]` | Built-in road block ids switched off (Road Blocks selector) |
 | `debugParticles` | `false` | Draw the traced path in the world |
@@ -102,7 +103,8 @@ With Mod Menu installed, open the mod list and click the settings button next to
 | `showMessages` | `true` | Show action bar feedback |
 
 The last junction scan line is always kept in memory for the Feedback tab's **Copy last scan** button, even when
-`debugLog` is off. Saved junctions live in the same JSON under `straightJunctions`.
+`debugLog` is off. Learnt nudges (junction decisions + bridges) live in the same JSON under `nudges`; pre-1.1
+`straightJunctions` entries migrate into straight nudges automatically on first load.
 
 What counts as a path is data-driven through the block tag
 `#lane-assist-for-icys-better-horses:path_blocks` (default: `minecraft:dirt_path`). Modpacks and other mods can add

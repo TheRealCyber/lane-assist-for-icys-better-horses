@@ -20,7 +20,7 @@ only has to steer - the server accepts the resulting vehicle movement.
 | `LaneAssistHud` | Fabric API HUD element after the hotbar: Armed / Active / Manual / Gallop / Capped - canter badge |
 | `LaneAssistForIcysClient` | Key mappings (`L` toggle, `J` remember junction), HUD registration and client tick hook |
 | `ModMenuIntegration` / `LaneAssistForIcysConfigScreen` | Optional Mod Menu entrypoint and the vanilla-widget settings screen (visible titles, search, Reset Tab, copy last scan, clear junctions) |
-| `JunctionListScreen` | Saved-junctions list opened from the settings screen: view each junction's decision, change it, or remove it |
+| `JunctionListScreen` | Saved nudges view (nearest 3 first): view/edit/remove junction decisions and bridge traverses |
 
 ## Engagement
 
@@ -149,25 +149,38 @@ route, heading and start, and is open-ended if any part was. If only one outgoin
 place is not a junction at all. Requiring both search distances stops a long loop that rejoins far away from
 being merged just because each search eventually walks back up the other arm.
 
-### Remembered junctions ("always go straight")
+### Nudges: learned junction decisions and bridges
 
-Pressing `J` saves the junction currently being scanned (or the last scanned junction within about 32 blocks,
-or an on-demand scan when none is recent) as a `JunctionMark` in the config's `straightJunctions` list:
-dimension id plus block position. A junction matches when the dimension is the same, the Y difference is at most
-2 and the horizontal distance is within 3 blocks.
+Decisions at junctions and crossings are negotiated with **nudges**. A nudge stores what the rider actually
+did, and is applied at exactly the decision point below - everything else (longest-road picks, manual mode,
+markers stopping at slab bumps) is unchanged.
 
-Each mark may carry a `preferredYaw` (absolute arm heading in degrees). The first `J` press saves the junction
-as always straight (`preferredYaw` null); further presses cycle the decision straight -> arm 1 -> arm 2 ... ->
-straight using the arms of the current/last/on-demand scan, announcing each choice in the action bar. At a
-remembered junction, after scanning: with a preferred yaw, `preferHeading` picks the arm closest to that
-absolute heading; without one, `preferStraight` picks the arm whose heading is closest to the incoming travel
-direction (computed from the chain step just before the junction). Either way it wins regardless of arm length,
-decision margin, ties or open ends, and the scan reason records the chosen arm and angular difference.
+**Junction nudges** are per entry arm. A junction matches by dimension, Y within 2 blocks and horizontal
+distance within 3 blocks; entries are matched by the arm heading you arrived on (within ~30°; a 45° window
+applies the closest entry). Each nudge stores the entry heading, the absolute heading taken (`preferredYaw`
+null = always straight from that entry) and the scanned arm headings snapshot. Learning happens at the two
+moments the rider resolves a junction themselves: rolling manual mode resumes on a road (`tickManual`
+detected), and re-engagement after a W/A/S/D yield of a committed/approach junction - in both cases the exit
+heading is matched to the closest scanned arm. `Nudge learnt: Go left at 751, 213` announces it. At scan time
+the entry's preferred heading wins outright (`preferHeading`), otherwise `preferStraight` takes the arm
+closest to the incoming travel direction; either way it beats arm length, margin, ties and open ends.
 
-Remembered junctions are kept across sessions. While riding they are visualised with particle markers when
-`showJunctionMarkers` is on, and they can all be viewed, re-decided or removed individually on the
-**Saved junctions** screen (Junctions tab -> Saved junctions), which edits the settings draft (straight <->
-first scanned arm heading, using the controller's last seen scan) - or cleared wholesale there.
+**Bridge nudges** store a driven polyline. While the rider has control after a yield, cells are sampled every
+2+ blocks; when path blocks are re-acquired, the traverse (4–64 blocks, really left the path in between,
+ends on a path block) is stored as a bridge nudge - detours that never rejoin a path are never learnt. The
+polyline cells are injected into the lane view as virtual path cells (surface top from the real deck block
+where loaded), so the trace and scanner flow over the bridge in either direction, curves included. Learning
+is gated by `learnNudges` (default on) and always announced.
+
+The `J` key pins/edits the same per-entry junction nudge record: first press saves straight from the current
+entry; further presses cycle straight -> arm headings -> straight. Pre-1.1 `straightJunctions` marks migrate
+into entry-agnostic straight nudges on load.
+
+Nudges are managed on the **Saved nudges** screen (Junctions tab): the 3 nearest (same dimension, by
+coordinates) first, then all; labels read `Go left at 751, 213` / `Bridge 1402, 194 -> 1410, 210 — in use`.
+Edit cycles a junction decision through its stored arms or toggles a bridge; Remove forgets one; Clear all
+nudges wipes the list (all draft edits until Done). Junction markers and dotted bridge lines visualise nudges
+nearby (`showJunctionMarkers`).
 
 ### Picking the longest road
 
@@ -292,5 +305,6 @@ Disable it with `showHudBadge: false`.
   re-read on startup (the settings screen is the quickest way to write a fresh file with every key).
 - If Icy's Better Horses or vanilla renames a method a mixin targets, the steering, speed cap or gait
   animation degrades quietly instead of crashing (`require = 0`).
-- Remembered junctions match by dimension, Y within 2 blocks and horizontal distance within 3 blocks; a
-  remembered junction overrides the scan even if the straight arm is shorter than a side road.
+- Junction nudges match by dimension, Y within 2 blocks and horizontal distance within 3 blocks, per entry
+  arm; a nudge overrides the scan even if the taken arm is shorter than a side road. Bridge nudges are
+  polylines learnt from one driven traverse - rebuilds of the bridge need the nudge edited or deleted.

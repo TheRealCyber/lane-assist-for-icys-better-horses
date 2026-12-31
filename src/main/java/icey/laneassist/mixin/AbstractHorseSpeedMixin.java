@@ -31,7 +31,8 @@ public abstract class AbstractHorseSpeedMixin {
         if (!BhHorseKind.managed(horse)) {
             return;
         }
-        int gear = GaitPolicy.manualSpeedCapGear(LaneAssistConfig.get().capManualSpeedToGear,
+        int gear = GaitPolicy.manualSpeedCapGear(
+                LaneAssistConfig.get().capManualSpeedToGear,
                 IHorseData.of(horse).bh_getGaitGear(), BhGears.TOP_GEAR);
         if (gear <= 0) {
             // Rolling manual mode at a junction: the horse is deliberately held
