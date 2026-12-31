@@ -148,17 +148,29 @@ public final class LaneAssistController {
     /**
      * The rider's selected gait gear for the player's horse, or 0 at halt.
      *
-     * <p>While W/S is held, Better Horses pass-through writes applied gear 0,
-     * and the synced gait gear it also writes is not reliably readable on the
-     * client at speed-query time (same-tick write ordering), which is exactly
-     * when the cap and animation need it. So track it ourselves: whenever the
-     * applied gear is nonzero it <em>is</em> the selected gear, and normal
-     * cruise (including lane-assist steering, which never touches W) keeps it
-     * fresh. At halt (applied == 0) the last tracked value is returned only
-     * while a movement key is held - pressing W is pass-through of the last
-     * selection, not a fresh halt selection.</p>
+     * <p>Primary source is the gait gear Better Horses itself maintains
+     * ({@code bh_getGaitGear}): it is the rider's selection and goes to 0 at
+     * halt, so halt correctly reads as "no cap". Belt-and-braces: while a
+     * movement key is held (pass-through), Better Horses rewrites both gears
+     * every input tick and the synced gait read can lag the write at
+     * speed-query time; in that window only, fall back to the last gear we
+     * observed applied. The cache is also refreshed from applied gear
+     * whenever cruise shows it. Crucially the cache is used *only* while a
+     * key is held - never at rest - so shifting down to halt (applied 0,
+     * gait 0) is honoured immediately and halt stays uncapped.</p>
      */
     public int selectedGear(AbstractHorse horse) {
+        Integer gait = null;
+        try {
+            gait = IHorseData.of(horse).bh_getGaitGear();
+        } catch (RuntimeException ignored) {
+            gait = null;
+        }
+        if (gait != null && gait > 0) {
+            selectedGearHorseId = horse.getId();
+            selectedGearCache = gait;
+            return gait;
+        }
         if (horse.getId() != selectedGearHorseId) {
             selectedGearHorseId = horse.getId();
             selectedGearCache = 0;
@@ -216,36 +228,22 @@ public final class LaneAssistController {
         }
     }
 
-    private static java.lang.reflect.Method gearTickMethod;
-
     /**
-     * Auto-walk with gear, off state: Better Horses auto-walks whenever no
-     * movement key is held (its input tick applies the selected gear). With
-     * autowalk off, gearing must only set the cap while the rider drives
-     * manually - so while no key is held, call BH's own gear tick as if W
-     * were held (pass-through), which keeps the applied gear at 0 and the
-     * horse still until the rider presses a key. When a key *is* held BH
-     * does this naturally. Lane assist steering is unaffected (cruise still
-     * applies its gear); only the no-input state changes.
+     * Whether auto-walk-with-gear is currently suppressed (session off AND no
+     * real movement key held AND no screen open). Used by
+     * {@code BhGearTickMixin} to feed Better Horses' gear tick a fake
+     * "forward held" so it stays in pass-through instead of auto-applying the
+     * selected gear - done inside BH's own input tick so there is exactly one
+     * gear write per tick and no alternating-payload fight.
      */
-    private void tickAutoWalk(AbstractHorse horse, LaneAssistConfig.Data cfg) {
-        if (autoWalkSession || manualKeyDown(horse) || mcScreenOpen()) {
-            return;
+    public boolean suppressAutoWalk() {
+        if (autoWalkSession || !autoWalkInitialized) {
+            return false;
         }
-        try {
-            if (gearTickMethod == null) {
-                gearTickMethod = HorseGearController.class.getDeclaredMethod(
-                        "tick", boolean.class, AbstractHorse.class, boolean.class, boolean.class);
-            }
-            gearTickMethod.invoke(HorseGearController.INSTANCE, true, horse, true, false);
-        } catch (ReflectiveOperationException e) {
-            LaneAssistForIcys.LOGGER.warn("[lane] could not suppress auto-walk gear tick", e);
-        }
-    }
-
-    private static boolean mcScreenOpen() {
         Minecraft mc = Minecraft.getInstance();
-        return mc != null && mc.gui.screen() != null;
+        return mc != null && mc.gui.screen() == null && mc.player != null
+                && mc.player.getControlledVehicle() instanceof AbstractHorse
+                && !manualInputDown(mc);
     }
 
     /** True while any movement key is held (manual pass-through) for this rider's horse. */
@@ -326,6 +324,8 @@ public final class LaneAssistController {
         }
         if (autoWalkPressed) {
             autoWalkSession = !autoWalkSession;
+            cfg.autoWalkWithGear = autoWalkSession;
+            LaneAssistConfig.save();
             message(mc, autoWalkSession
                     ? "message.lane-assist-for-icys-better-horses.auto_walk_on"
                     : "message.lane-assist-for-icys-better-horses.auto_walk_off");
@@ -336,7 +336,6 @@ public final class LaneAssistController {
         drawBridgeMarkers(mc, horse, cfg, level);
         tickTraverseSample(horse);
         ensureServerGearCap(horse, cfg);
-        tickAutoWalk(horse, cfg);
 
         if (toggled) {
             if (armed) {

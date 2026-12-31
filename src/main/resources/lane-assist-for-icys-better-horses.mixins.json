@@ -5,6 +5,7 @@
 	"client": [
 		"AbstractHorseSpeedMixin",
 		"BhGaitAnimationMixin",
+		"BhGearTickMixin",
 		"BhHorseSteeringMixin"
 	],
 	"injectors": {

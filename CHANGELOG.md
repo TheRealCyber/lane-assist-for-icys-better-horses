@@ -2,11 +2,13 @@
 
 ## 1.1.2
 
-- Halt is uncapped: with no gear selected, manual W riding runs at full vanilla speed as before - the speed
-  cap only engages once a gear (walk..gallop) is selected.
+- Halt is uncapped: with no gear selected, manual W riding runs at full vanilla speed - the speed cap only
+  engages once a gear (walk..gallop) is selected. (The gear source is now Better Horses' own selected gait
+  gear, so shifting down to halt uncaps immediately.)
 - Auto-walk with gear can now be toggled (new key `Y`, default on, plus the Overview config option of the same
   name): with it off, gearing up only sets the speed cap and the horse stands still until you drive manually
-  with W/A/S/D; with it on, gearing up walks by itself as before. The key flips the session state instantly.
+  with W/A/S/D; with it on, gearing up walks by itself. The key flips the session state instantly; the config
+  option is the startup default.
 - (1.1.1's cap fix re-shipped unchanged inside this version.)
 
 ## 1.1.1
