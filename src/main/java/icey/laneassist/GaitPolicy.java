@@ -93,38 +93,6 @@ public final class GaitPolicy {
         return smartGallop && (!openStraightAhead || junctionAhead);
     }
 
-    /**
-     * Confident tiered corner speed limit for Better Cornering.
-     *
-     * <p>Returns the maximum gear steps down (0, 1, or 2) and minimum floor
-     * gear for a smoothed bend angle, narrow obstacle clearance, and steep
-     * drop ahead:
-     * <ul>
-     *   <li>Gentle bend (&lt; {@code mediumAngle}): keep full speed.</li>
-     *   <li>Medium bend ({@code mediumAngle}..{@code sharpAngle}): drop at most
-     *       1 gear, floored at trot (never walk).</li>
-     *   <li>Sharp/hairpin (&gt; {@code sharpAngle}) or steep drop: allow trot,
-     *       or walk when the sharp turn is also narrow or the drop is severe.</li>
-     * </ul></p>
-     */
-    public static int cornerMaxGear(int baseGear, float bendDeg, double mediumAngle,
-                                    double sharpAngle, boolean narrowTurn, double dropAhead,
-                                    int walkGear, int trotGear) {
-        if (baseGear <= walkGear) {
-            return Math.max(0, baseGear);
-        }
-        if (dropAhead >= 2.0D || (bendDeg > sharpAngle && narrowTurn)) {
-            return walkGear;
-        }
-        if (bendDeg > sharpAngle || dropAhead >= 1.5D || (narrowTurn && bendDeg >= mediumAngle)) {
-            return Math.min(baseGear, trotGear);
-        }
-        if (bendDeg >= mediumAngle) {
-            return Math.min(baseGear, Math.max(trotGear, baseGear - 1));
-        }
-        return baseGear;
-    }
-
     /** Lower-case gait name for the HUD badge and action-bar messages. */
     public static String gaitName(int gear) {
         return switch (gear) {

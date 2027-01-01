@@ -84,24 +84,6 @@ class GaitPolicyTest {
     }
 
     @Test
-    void betterCorneringKeepsSpeedHighAndOnlyWalksOnNarrowHairpinsOrSevereDrops() {
-        // Gentle bend: keeps speed.
-        assertEquals(3, GaitPolicy.cornerMaxGear(3, 20.0F, 32.0D, 60.0D, false, 0.0D, 1, 2));
-        assertEquals(4, GaitPolicy.cornerMaxGear(4, 25.0F, 32.0D, 60.0D, false, 0.0D, 1, 2));
-        // Medium bend: drops at most 1 gear, floored at trot (never walk).
-        assertEquals(3, GaitPolicy.cornerMaxGear(4, 40.0F, 32.0D, 60.0D, false, 0.0D, 1, 2));
-        assertEquals(2, GaitPolicy.cornerMaxGear(3, 40.0F, 32.0D, 60.0D, false, 0.0D, 1, 2));
-        assertEquals(2, GaitPolicy.cornerMaxGear(2, 40.0F, 32.0D, 60.0D, false, 0.0D, 1, 2));
-        // Sharp turn (open): drops to trot.
-        assertEquals(2, GaitPolicy.cornerMaxGear(4, 70.0F, 32.0D, 60.0D, false, 0.0D, 1, 2));
-        // Sharp narrow turn or severe drop: allows walk.
-        assertEquals(1, GaitPolicy.cornerMaxGear(3, 70.0F, 32.0D, 60.0D, true, 0.0D, 1, 2));
-        assertEquals(1, GaitPolicy.cornerMaxGear(3, 10.0F, 32.0D, 60.0D, false, 2.2D, 1, 2));
-        // Moderate steep drop: drops to trot.
-        assertEquals(2, GaitPolicy.cornerMaxGear(3, 10.0F, 32.0D, 60.0D, false, 1.6D, 1, 2));
-    }
-
-    @Test
     void gaitNamesMatchBetterHorsesTranslationKeys() {
         assertEquals("walk", GaitPolicy.gaitName(1));
         assertEquals("trot", GaitPolicy.gaitName(2));

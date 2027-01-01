@@ -542,11 +542,11 @@ public final class LaneAssistConfig {
         /** Shift the gait down when a bend is sharper than this. */
         public boolean cornerGearDown = true;
 
-        public double cornerGearDownAngle = 32.0D;
-        public double cornerStraightenAngle = 14.0D;
+        public double cornerGearDownAngle = 18.0D;
+        public double cornerStraightenAngle = 8.0D;
 
         /** Ticks of straight riding before the gear shifted down in a bend is restored. */
-        public int cornerRestoreTicks = 20;
+        public int cornerRestoreTicks = 30;
 
         /** Ticks between automatic gear shifts. */
         public int cornerShiftCooldownTicks = 8;
@@ -649,13 +649,6 @@ public final class LaneAssistConfig {
 
         /** Maximum bend (degrees) allowed within the gallop lookahead stretch. */
         public double gallopMaxBendAngle = 20.0D;
-
-        /**
-         * Better cornering: keeps speed high through gentle/medium bends, only
-         * slows down on sharp turns, narrow corridors, or steep drops, and
-         * biases steering away from walls/fences on turns to prevent clipping.
-         */
-        public boolean betterCornering = true;
 
         /** Enable cart/wagon/coach-specific steering, junction margins, and gear caps. */
         public boolean cartsEnabled = true;

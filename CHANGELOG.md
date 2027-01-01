@@ -1,40 +1,25 @@
 # Changelog
 
-## 1.3.0rc2
+## 1.3.0
 
-- **Better cornering (replaces over-cautious corner braking):**
-  - Keeps speed high through gentle and medium bends instead of dropping to Walk on every curve. Medium turns
-    only step down one gear (and never below Trot), reserving Trot/Walk for genuinely sharp turns, narrow
-    walled bends, or steep drops ahead.
-  - Gentle diagonal roads no longer trigger false sharp-turn slowdowns or block Smart Gallop.
-  - **Wall & fence clipping avoidance:** Detects obstacles on the inside of turns and steers slightly outward
-    around them, tightening corner tracking on sharp L-turns with walls or fences so you don't clip into them.
-  - **Steep-drop slowdown:** Automatically slows down only before genuinely steep drops ahead (`1.5`–`2+` blocks).
-  - Faster speed recovery once the road straightens out.
-- **Settings screen polish:**
-  - Replaced long clipped descriptions with short, crisp one-line descriptors under every option (hover for
-    full details).
-  - Renamed the **Done** button to **Save & Done**.
-
-## 1.3.0rc
-
-- **Vanilla horse & vanilla server support:** You can now use lane assist on vanilla horses (and on vanilla
-  multiplayer servers that don't have Icy's Better Horses installed) with automatic forward walking and
-  steering. *(Better Horses is still required on your client; full gear control applies on Better Horses
-  servers.)*
+- **Vanilla horse & vanilla server support:** Lane assist now works on vanilla horses and on vanilla
+  multiplayer servers that don't have Icy's Better Horses installed, providing automatic forward walking and
+  steering. *(Icy's Better Horses is still required on your client; full gear control applies on Better
+  Horses servers.)*
 - **Cart-aware driving:** Automatically adjusts steering, braking, junction clearance, and speed caps when
   pulling a buggy cart, wagon, or stagecoach — wider turns, earlier slowdowns, longer turn clearance, and a
   new **Carts** tab to tune max gear and turn rate per cart type (defaults: Canter for Buggy, Trot for Wagon
   and Coach).
-- **Smart open-stretch gallop & pre-emptive corner braking:** With Dangerous Mode enabled, gallop is now
-  used only on smooth, straight, junction-free stretches ahead and automatically drops back to canter before
-  bends, gaps, or junctions so turns aren't missed. Corner braking also reads curves ahead before you enter
-  them.
+- **Smart open-stretch gallop:** With Dangerous Mode enabled, gallop is used only on smooth, straight,
+  junction-free stretches ahead (without penalising gentle diagonal roads) and steps down before bends, gaps,
+  or junctions so turns aren't missed.
 - **Saved nudges pass through at Trot:** Taking a junction using a saved/learnt nudge now defaults to **Trot**
   instead of Walk (configurable: Keep, Walk, Trot, or Canter).
-- **Redesigned settings screen:** Rebuilt into a clean two-column scrollable layout with title and short
-  description on the left, aligned toggles/sliders on the right, a modified-setting dot and inline reset
-  button on every row, and a new **Carts** tab.
+- **Redesigned settings screen:**
+  - Clean two-column scrollable card layout with title and short, crisp one-line descriptors on the left (hover
+    for full details), aligned toggles/sliders on the right, a modified-setting dot, a larger crisp reset icon
+    button on every row, and a new **Carts** tab.
+  - Renamed the **Done** button to **Save & Done**.
 - **New `Open Settings` keybind (`O`):** Opens the settings screen directly in-game, with or without Mod Menu.
 - **Separate Nudge HUD settings & HUD offsets:** Toggle the left-side `Nudge Learnt` / `Nudge Followed` badge
   independently from the right-side status badge, adjust how long it stays visible (`2`–`10s`), and fine-tune

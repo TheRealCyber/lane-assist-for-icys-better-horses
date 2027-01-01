@@ -44,7 +44,20 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
     private static final int SCROLL_THUMB = 0xB07AD7F0;
     private static final int ROW_HEIGHT = 34;
     private static final int CONTROL_HEIGHT = 20;
-    private static final int RESET_BTN_WIDTH = 20;
+    private static final int RESET_BTN_WIDTH = 22;
+
+    /** Crisp 11x10 counter-clockwise reset arrow (avoids tiny Unicode glyph). */
+    private static final String[] RESET_ICON = {
+            "   #####   ",
+            "  ##   ##  ",
+            " ###    ## ",
+            "#####    # ",
+            " ##      ##",
+            "         ##",
+            " ##      # ",
+            "  ##   ##  ",
+            "   #####   ",
+    };
 
     private enum Category {
         OVERVIEW,
@@ -60,7 +73,8 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
     }
 
     private record RenderedRow(int x, int y, int width, int height, String labelKey,
-                               String descKey, Category category, String tooltipKey, boolean modified) {}
+                               String descKey, Category category, String tooltipKey, boolean modified,
+                               int resetX, int resetY) {}
 
     @FunctionalInterface
     private interface ControlFactory {
@@ -211,7 +225,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             control.setTooltip(Tooltip.create(Component.translatable(row.tooltipKey())));
             addRenderableWidget(control);
 
-            Button resetOne = Button.builder(Component.translatable(PREFIX + "btn.reset_one"), b ->
+            Button resetOne = Button.builder(Component.empty(), b ->
                     minecraft.execute(() -> {
                         row.resetOne().run();
                         statusMessage = null;
@@ -222,7 +236,8 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             addRenderableWidget(resetOne);
 
             renderedRows.add(new RenderedRow(innerLeft, y, labelWidth, ROW_HEIGHT,
-                    row.labelKey(), row.descKey(), row.category(), row.tooltipKey(), modified));
+                    row.labelKey(), row.descKey(), row.category(), row.tooltipKey(), modified,
+                    resetX, controlY));
             y += ROW_HEIGHT;
         }
 
@@ -380,8 +395,20 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             }
         }
 
-        // Row labels: title + short muted description underneath.
+        // Row labels: title + short muted description underneath, plus crisp reset icon.
         for (RenderedRow row : renderedRows) {
+            int iconColor;
+            if (!row.modified()) {
+                iconColor = 0xFF666C78;
+            } else if (mouseX >= row.resetX() && mouseX < row.resetX() + RESET_BTN_WIDTH
+                    && mouseY >= row.resetY() && mouseY < row.resetY() + CONTROL_HEIGHT) {
+                iconColor = GOLD;
+            } else {
+                iconColor = WHITE;
+            }
+            drawResetIcon(extractor, row.resetX() + (RESET_BTN_WIDTH - RESET_ICON[0].length()) / 2,
+                    row.resetY() + (CONTROL_HEIGHT - RESET_ICON.length) / 2, iconColor);
+
             int titleX = row.x();
             if (row.modified()) {
                 extractor.text(font, Component.literal("•"), titleX, row.y() + 6, GOLD);
@@ -541,7 +568,6 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             }
             case GEARS -> {
                 draft.cornerGearDown = defaults.cornerGearDown;
-                draft.betterCornering = defaults.betterCornering;
                 draft.cornerGearDownAngle = defaults.cornerGearDownAngle;
                 draft.cornerStraightenAngle = defaults.cornerStraightenAngle;
                 draft.cornerRestoreTicks = defaults.cornerRestoreTicks;
@@ -639,8 +665,6 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             case GEARS -> List.of(
                     toggle(selected, "cornerGearDown", () -> draft.cornerGearDown,
                             defaults.cornerGearDown, v -> draft.cornerGearDown = v),
-                    toggle(selected, "betterCornering", () -> draft.betterCornering,
-                            defaults.betterCornering, v -> draft.betterCornering = v),
                     doubleSlider(selected, "cornerGearDownAngle", 5.0D, 45.0D, 1.0D, 0, "unit.degrees",
                             () -> draft.cornerGearDownAngle, defaults.cornerGearDownAngle, v -> draft.cornerGearDownAngle = v),
                     doubleSlider(selected, "cornerStraightenAngle", 2.0D, 30.0D, 1.0D, 0, "unit.degrees",
@@ -740,6 +764,17 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                 () -> setter.accept(defVal),
                 (x, y, width, height) -> new OptionSlider(x, y, width, height, min, max, step, decimals, unit,
                         getter.getAsDouble(), setter));
+    }
+
+    private static void drawResetIcon(GuiGraphicsExtractor extractor, int x, int y, int color) {
+        for (int row = 0; row < RESET_ICON.length; row++) {
+            String line = RESET_ICON[row];
+            for (int col = 0; col < line.length(); col++) {
+                if (line.charAt(col) == '#') {
+                    extractor.fill(x + col, y + row, x + col + 1, y + row + 1, color);
+                }
+            }
+        }
     }
 
     private static String optionLabel(String name) {
