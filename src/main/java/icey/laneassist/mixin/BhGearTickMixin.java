@@ -2,6 +2,7 @@ package icey.laneassist.mixin;
 
 import icy.betterhorses.net.client.HorseGearController;
 import icey.laneassist.LaneAssistController;
+import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.animal.equine.AbstractHorse;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -37,6 +38,16 @@ public abstract class BhGearTickMixin {
             at = @At("HEAD"), cancellable = true, require = 0)
     private void laneAssist$suppressAutoWalk(boolean riding, AbstractHorse horse, boolean forward, boolean backward,
                                              CallbackInfoReturnable<HorseGearController.Output> cir) {
+        Minecraft mc = Minecraft.getInstance();
+        if (LaneAssistController.isFreecamCameraActive(mc)) {
+            // While a detached freecam owns the movement keys, FreeCamera's
+            // own KeyboardInput ticks Better Horses' gear controller with
+            // camera flight keys. Return PASS_THROUGH without altering the
+            // horse's selected gear so camera movement cannot affect it or
+            // drive the camera.
+            cir.setReturnValue(HorseGearController.Output.PASS_THROUGH);
+            return;
+        }
         if (LaneAssistController.INSTANCE.suppressAutoWalk(riding, horse, forward, backward)) {
             // Apply gear 0 directly without touching selectedGear so reverse
             // gear (-1) is preserved instead of being cleared by a fake

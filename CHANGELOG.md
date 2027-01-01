@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.1
+
+- **Fixed freecam camera drifting forward:** Entering freecam while riding in gear no longer moves the freecam
+  camera forward on its own. Your horse continues following the lane normally while the camera stays where
+  you put it until you move it yourself.
+- **Camera flight keys no longer affect horse gear:** Flying around with W/A/S/D in freecam no longer
+  interferes with your horse's selected gear or speed.
+
 ## 1.2.0
 
 - **Freecam support:** Lane assist now keeps steering and moving your horse along the road while a freecam mod
