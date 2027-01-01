@@ -207,44 +207,81 @@ public final class LanePath {
     }
 
     /**
-     * Maximum absolute yaw deviation (degrees) along the next {@code lookahead}
-     * segments relative to {@code currentYaw}. Used for pre-emptive corner
-     * braking so the horse slows before entering a bend instead of after.
+     * Smoothed bend angle (degrees) ahead along the chain using multi-block
+     * chord windows instead of single 1-block grid steps. Eliminates the 45°
+     * alternating spikes caused by gentle diagonal roads on an 8-way grid.
      */
     public static float maxBendAhead(List<GridPos> chain, float currentYaw, int lookahead) {
-        if (chain.size() < 3 || lookahead <= 0) {
+        if (chain.size() < 4 || lookahead <= 0) {
             return 0.0F;
         }
         int end = Math.min(chain.size() - 1, lookahead);
         float maxBend = 0.0F;
-        for (int i = 0; i < end; i++) {
-            GridPos a = chain.get(i);
-            GridPos b = chain.get(i + 1);
-            double dx = b.x() - a.x();
-            double dz = b.z() - a.z();
-            if (dx * dx + dz * dz < 1.0E-6D) {
-                continue;
+        // Slide a 3-block chord window ahead and compare against currentYaw
+        // as well as comparing the near chord against the far chord.
+        int window = 3;
+        float nearYaw = chordYaw(chain, 0, Math.min(end, window), currentYaw);
+        for (int i = 0; i + window <= end; i++) {
+            float farYaw = chordYaw(chain, i, i + window, currentYaw);
+            float vsCurrent = Math.abs(LaneFollower.wrapDegrees(farYaw - currentYaw));
+            float vsNear = Math.abs(LaneFollower.wrapDegrees(farYaw - nearYaw));
+            float bend = Math.max(vsCurrent, vsNear);
+            if (bend > maxBend) {
+                maxBend = bend;
             }
-            float segYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-            float diff = Math.abs(LaneFollower.wrapDegrees(segYaw - currentYaw));
-            if (diff > maxBend) {
-                maxBend = diff;
+        }
+        // Also check the overall chord if the chain is shorter than 2*window.
+        if (end >= 2) {
+            float overall = Math.abs(LaneFollower.wrapDegrees(chordYaw(chain, 0, end, currentYaw) - currentYaw));
+            if (overall > maxBend) {
+                maxBend = overall;
             }
         }
         return maxBend;
     }
 
+    private static float chordYaw(List<GridPos> chain, int fromIdx, int toIdx, float fallbackYaw) {
+        GridPos a = chain.get(Math.clamp(fromIdx, 0, chain.size() - 1));
+        GridPos b = chain.get(Math.clamp(toIdx, 0, chain.size() - 1));
+        double dx = b.x() - a.x();
+        double dz = b.z() - a.z();
+        if (dx * dx + dz * dz < 1.0E-6D) {
+            return fallbackYaw;
+        }
+        return (float) Math.toDegrees(Math.atan2(-dx, dz));
+    }
+
+    /**
+     * Maximum downward drop (blocks) ahead within {@code lookahead} steps.
+     * Positive return values mean the road drops downward ahead.
+     */
+    public static double maxDropAhead(PathView view, List<GridPos> chain, int lookahead) {
+        if (chain.size() < 2 || lookahead <= 0) {
+            return 0.0D;
+        }
+        int end = Math.min(chain.size() - 1, lookahead);
+        double startTop = view.surfaceTop(chain.get(0));
+        double maxDrop = 0.0D;
+        for (int i = 1; i <= end; i++) {
+            double drop = startTop - view.surfaceTop(chain.get(i));
+            if (drop > maxDrop) {
+                maxDrop = drop;
+            }
+        }
+        return maxDrop;
+    }
+
     /**
      * Whether the traced chain forms a smooth, continuous, gap-free straight
-     * stretch long enough to safely allow gallop (max speed).
+     * stretch long enough to safely allow gallop (max speed). Uses smoothed
+     * chord angles so gently winding diagonal roads are not rejected.
      */
     public static boolean isOpenStraight(List<GridPos> chain, float currentYaw,
                                          int requiredBlocks, double maxBendDeg) {
-        int needed = Math.max(2, requiredBlocks);
+        int needed = Math.max(4, requiredBlocks);
         if (chain.size() < needed) {
             return false;
         }
-        // Reject stretches containing a jumped gap (large step between cells).
         for (int i = 0; i < needed - 1; i++) {
             GridPos a = chain.get(i);
             GridPos b = chain.get(i + 1);
@@ -253,6 +290,10 @@ public final class LanePath {
                 return false;
             }
         }
-        return maxBendAhead(chain, currentYaw, needed - 1) <= maxBendDeg;
+        int mid = needed / 2;
+        float firstHalf = Math.abs(LaneFollower.wrapDegrees(chordYaw(chain, 0, mid, currentYaw) - currentYaw));
+        float secondHalf = Math.abs(LaneFollower.wrapDegrees(chordYaw(chain, mid, needed - 1, currentYaw) - currentYaw));
+        float full = Math.abs(LaneFollower.wrapDegrees(chordYaw(chain, 0, needed - 1, currentYaw) - currentYaw));
+        return Math.max(full, Math.max(firstHalf, secondHalf)) <= maxBendDeg;
     }
 }

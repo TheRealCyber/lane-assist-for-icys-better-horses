@@ -60,14 +60,14 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
     }
 
     private record RenderedRow(int x, int y, int width, int height, String labelKey,
-                               Category category, String tooltipKey, boolean modified) {}
+                               String descKey, Category category, String tooltipKey, boolean modified) {}
 
     @FunctionalInterface
     private interface ControlFactory {
         AbstractWidget create(int x, int y, int width, int height);
     }
 
-    private record OptionRow(Category category, String labelKey, String tooltipKey,
+    private record OptionRow(Category category, String labelKey, String descKey, String tooltipKey,
                              BooleanSupplier isModified, Runnable resetOne, ControlFactory factory) {}
 
     private record ActionButton(Component label, String tooltipKey, Runnable action) {}
@@ -222,7 +222,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             addRenderableWidget(resetOne);
 
             renderedRows.add(new RenderedRow(innerLeft, y, labelWidth, ROW_HEIGHT,
-                    row.labelKey(), row.category(), row.tooltipKey(), modified));
+                    row.labelKey(), row.descKey(), row.category(), row.tooltipKey(), modified));
             y += ROW_HEIGHT;
         }
 
@@ -275,7 +275,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                 .bounds(footerX, footerY, buttonWidth, 20).build());
         footerX += buttonWidth + gap;
 
-        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
+        addRenderableWidget(Button.builder(Component.translatable(PREFIX + "save_and_done"), button -> {
             LaneAssistConfig.apply(draft);
             minecraft.gui.setScreen(parent);
         }).bounds(footerX, footerY, buttonWidth, 20).build());
@@ -398,7 +398,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             extractor.text(font, Component.literal(titleStr).withStyle(ChatFormatting.WHITE),
                     titleX, row.y() + 6, WHITE);
 
-            String descRaw = Component.translatable(row.tooltipKey()).getString();
+            String descRaw = Component.translatable(row.descKey()).getString();
             String descStr = font.plainSubstrByWidth(descRaw, Math.max(30, row.width()));
             extractor.text(font, Component.literal(descStr), row.x(), row.y() + 18, DESC);
 
@@ -541,7 +541,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             }
             case GEARS -> {
                 draft.cornerGearDown = defaults.cornerGearDown;
-                draft.preemptiveCorners = defaults.preemptiveCorners;
+                draft.betterCornering = defaults.betterCornering;
                 draft.cornerGearDownAngle = defaults.cornerGearDownAngle;
                 draft.cornerStraightenAngle = defaults.cornerStraightenAngle;
                 draft.cornerRestoreTicks = defaults.cornerRestoreTicks;
@@ -639,8 +639,8 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
             case GEARS -> List.of(
                     toggle(selected, "cornerGearDown", () -> draft.cornerGearDown,
                             defaults.cornerGearDown, v -> draft.cornerGearDown = v),
-                    toggle(selected, "preemptiveCorners", () -> draft.preemptiveCorners,
-                            defaults.preemptiveCorners, v -> draft.preemptiveCorners = v),
+                    toggle(selected, "betterCornering", () -> draft.betterCornering,
+                            defaults.betterCornering, v -> draft.betterCornering = v),
                     doubleSlider(selected, "cornerGearDownAngle", 5.0D, 45.0D, 1.0D, 0, "unit.degrees",
                             () -> draft.cornerGearDownAngle, defaults.cornerGearDownAngle, v -> draft.cornerGearDownAngle = v),
                     doubleSlider(selected, "cornerStraightenAngle", 2.0D, 30.0D, 1.0D, 0, "unit.degrees",
@@ -675,7 +675,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
 
     private OptionRow toggle(Category selected, String name, BooleanSupplier getter,
                              boolean defVal, Consumer<Boolean> setter) {
-        return new OptionRow(selected, optionLabel(name), optionTooltip(name),
+        return new OptionRow(selected, optionLabel(name), optionDesc(name), optionTooltip(name),
                 () -> getter.getAsBoolean() != defVal,
                 () -> setter.accept(defVal),
                 (x, y, width, height) -> {
@@ -692,7 +692,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
 
     private OptionRow gearChoice(Category selected, String name, int[] choices,
                                  java.util.function.IntSupplier getter, int defVal, Consumer<Integer> setter) {
-        return new OptionRow(selected, optionLabel(name), optionTooltip(name),
+        return new OptionRow(selected, optionLabel(name), optionDesc(name), optionTooltip(name),
                 () -> getter.getAsInt() != defVal,
                 () -> setter.accept(defVal),
                 (x, y, width, height) -> {
@@ -725,7 +725,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
 
     private OptionRow intSlider(Category selected, String name, int min, int max, int step, String unit,
                                 java.util.function.IntSupplier getter, int defVal, Consumer<Integer> setter) {
-        return new OptionRow(selected, optionLabel(name), optionTooltip(name),
+        return new OptionRow(selected, optionLabel(name), optionDesc(name), optionTooltip(name),
                 () -> getter.getAsInt() != defVal,
                 () -> setter.accept(defVal),
                 (x, y, width, height) -> new OptionSlider(x, y, width, height, min, max, step, 0, unit,
@@ -735,7 +735,7 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
     private OptionRow doubleSlider(Category selected, String name, double min, double max, double step, int decimals,
                                    String unit, java.util.function.DoubleSupplier getter, double defVal,
                                    Consumer<Double> setter) {
-        return new OptionRow(selected, optionLabel(name), optionTooltip(name),
+        return new OptionRow(selected, optionLabel(name), optionDesc(name), optionTooltip(name),
                 () -> Math.abs(getter.getAsDouble() - defVal) > 1.0E-4D,
                 () -> setter.accept(defVal),
                 (x, y, width, height) -> new OptionSlider(x, y, width, height, min, max, step, decimals, unit,
@@ -744,6 +744,10 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
 
     private static String optionLabel(String name) {
         return PREFIX + "option." + name;
+    }
+
+    private static String optionDesc(String name) {
+        return PREFIX + "option." + name + ".desc";
     }
 
     private static String optionTooltip(String name) {

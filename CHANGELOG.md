@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0rc2
+
+- **Better cornering (replaces over-cautious corner braking):**
+  - Keeps speed high through gentle and medium bends instead of dropping to Walk on every curve. Medium turns
+    only step down one gear (and never below Trot), reserving Trot/Walk for genuinely sharp turns, narrow
+    walled bends, or steep drops ahead.
+  - Gentle diagonal roads no longer trigger false sharp-turn slowdowns or block Smart Gallop.
+  - **Wall & fence clipping avoidance:** Detects obstacles on the inside of turns and steers slightly outward
+    around them, tightening corner tracking on sharp L-turns with walls or fences so you don't clip into them.
+  - **Steep-drop slowdown:** Automatically slows down only before genuinely steep drops ahead (`1.5`–`2+` blocks).
+  - Faster speed recovery once the road straightens out.
+- **Settings screen polish:**
+  - Replaced long clipped descriptions with short, crisp one-line descriptors under every option (hover for
+    full details).
+  - Renamed the **Done** button to **Save & Done**.
+
 ## 1.3.0rc
 
 - **Vanilla horse & vanilla server support:** You can now use lane assist on vanilla horses (and on vanilla

@@ -794,9 +794,49 @@ public final class LaneAssistController {
 
         int gait = vanillaMode ? 2 : currentGait(data);
         int lookahead = Math.max(2, cfg.lookaheadBlocks + Math.max(0, gait - 2));
+        float bendAhead = cfg.betterCornering
+                ? LanePath.maxBendAhead(chain, horse.getYRot(), Math.max(lookahead + 4, 8))
+                : 0.0F;
+        double dropAhead = cfg.betterCornering
+                ? LanePath.maxDropAhead(view, chain, 5)
+                : 0.0D;
+
+        // Better cornering: check walls/fences around the turn midpoint & target.
+        // If an obstacle sits on the inside of a bend, shorten lookahead by 1
+        // (L-shape guard) and bias steering outward away from the block.
+        int effectiveLookahead = lookahead;
+        boolean narrowTurn = false;
+        double avoidLateralBias = 0.0D;
+        if (cfg.betterCornering && phase != Phase.COMMITTED && chain.size() >= 3) {
+            int probeIdx = Math.min(chain.size() - 1, Math.max(1, lookahead / 2));
+            LanePath.GridPos probe = chain.get(probeIdx);
+            boolean leftBlocked = isSideBlocked(level, probe, horse.getYRot(), -1, activeCartKind);
+            boolean rightBlocked = isSideBlocked(level, probe, horse.getYRot(), 1, activeCartKind);
+            if (leftBlocked && rightBlocked) {
+                narrowTurn = true;
+                if (bendAhead >= cfg.cornerGearDownAngle) {
+                    effectiveLookahead = Math.max(2, lookahead - 1);
+                }
+            } else if (leftBlocked || rightBlocked) {
+                // Push away from the blocked side; also hug sharp L-turns.
+                avoidLateralBias = leftBlocked ? 0.55D : -0.55D;
+                if (bendAhead >= cfg.cornerGearDownAngle) {
+                    effectiveLookahead = Math.max(2, lookahead - 1);
+                }
+            }
+        }
+
         LanePath.Point target = phase == Phase.COMMITTED
-                ? committedTarget(view, chain, horse, activeScan, lookahead, cfg)
-                : LanePath.corridorCenter(view, chain, lookahead);
+                ? committedTarget(view, chain, horse, activeScan, effectiveLookahead, cfg)
+                : LanePath.corridorCenter(view, chain, effectiveLookahead);
+        if (avoidLateralBias != 0.0D) {
+            double rad = Math.toRadians(horse.getYRot());
+            // Right-hand perpendicular vector for Minecraft yaw (0 = +Z, 90 = -X).
+            double rightX = -Math.cos(rad);
+            double rightZ = -Math.sin(rad);
+            target = new LanePath.Point(target.x() + rightX * avoidLateralBias,
+                    target.z() + rightZ * avoidLateralBias);
+        }
         double targetDx = target.x() - horse.getX();
         double targetDz = target.z() - horse.getZ();
         float desired = targetDx * targetDx + targetDz * targetDz < 0.25D
@@ -829,9 +869,6 @@ public final class LaneAssistController {
         }
 
         float error = Math.abs(LaneFollower.wrapDegrees(desired - horse.getYRot()));
-        float bendAhead = cfg.preemptiveCorners
-                ? LanePath.maxBendAhead(chain, horse.getYRot(), Math.max(lookahead + 4, 8))
-                : 0.0F;
         float cornerError = Math.max(error, bendAhead);
         boolean openStraight = LanePath.isOpenStraight(chain, horse.getYRot(),
                 cfg.gallopOpenBlocks, cfg.gallopMaxBendAngle);
@@ -863,7 +900,7 @@ public final class LaneAssistController {
             }
         } else if (phase == Phase.NONE && !vanillaMode && data != null) {
             updateSmartGallopAndCartCap(mc, horse, data, cfg, openStraight, lastJunctionAhead);
-            updateCornerGears(mc, horse, data, cfg, cornerError);
+            updateCornerGears(mc, horse, data, cfg, cornerError, narrowTurn, dropAhead);
         }
 
         double movedX = horse.getX() - lastMoveX;
@@ -1112,27 +1149,56 @@ public final class LaneAssistController {
         return LanePath.corridorCenter(view, route, index);
     }
 
+    /**
+     * Check whether a solid/collidable block sits beside a path cell at horse
+     * torso height (side = -1 left, +1 right relative to {@code yawDeg}).
+     * Checks 1 block further out when pulling a wide wagon or coach.
+     */
+    private static boolean isSideBlocked(Level level, LanePath.GridPos cell, float yawDeg,
+                                         int side, CartPolicy.CartKind cart) {
+        double rad = Math.toRadians(yawDeg);
+        double rightX = -Math.cos(rad);
+        double rightZ = -Math.sin(rad);
+        double maxDist = (cart == CartPolicy.CartKind.WAGON || cart == CartPolicy.CartKind.COACH) ? 2.0D : 1.25D;
+        for (double dist = 1.0D; dist <= maxDist; dist += 1.0D) {
+            int bx = (int) Math.floor(cell.centerX() + rightX * side * dist);
+            int bz = (int) Math.floor(cell.centerZ() + rightZ * side * dist);
+            BlockPos torso = new BlockPos(bx, cell.y() + 1, bz);
+            if (level.hasChunkAt(torso) && !level.getBlockState(torso).getCollisionShape(level, torso).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private void updateCornerGears(Minecraft mc, AbstractHorse horse, IHorseData data,
-                                   LaneAssistConfig.Data cfg, float error) {
+                                   LaneAssistConfig.Data cfg, float error,
+                                   boolean narrowTurn, double dropAhead) {
         if (shiftCooldown > 0) {
             shiftCooldown--;
         }
         if (!cfg.cornerGearDown || data.bh_getGaitGear() <= 0) {
             return;
         }
-        if (error > cfg.cornerGearDownAngle) {
+        int current = data.bh_getGaitGear();
+        int targetFloor = cfg.betterCornering
+                ? GaitPolicy.cornerMaxGear(current, error, cfg.cornerGearDownAngle,
+                        60.0D, narrowTurn, dropAhead, WALK_GEAR, 2)
+                : (error > cfg.cornerGearDownAngle ? WALK_GEAR : current);
+
+        if (targetFloor < current) {
             cornerTicks++;
             straightTicks = 0;
-            if (cornerTicks >= 4 && shiftCooldown == 0 && cornerShiftDown < 2
-                    && data.bh_getGaitGear() > icy.betterhorses.net.BhGears.WALK_GEAR) {
+            if (cornerTicks >= 5 && shiftCooldown == 0 && cornerShiftDown < 2) {
                 HorseGearController.INSTANCE.shift(horse, -1);
                 cornerShiftDown++;
                 shiftCooldown = cfg.cornerShiftCooldownTicks;
                 expectedGait = data.bh_getGaitGear();
-                log("CORNER gear down gait={} error={}", expectedGait, fmt(error));
+                log("CORNER gear down gait={} error={} narrow={} drop={}",
+                        expectedGait, fmt(error), narrowTurn, fmt(dropAhead));
                 gaitMessage(mc, expectedGait);
             }
-        } else if (error < cfg.cornerStraightenAngle) {
+        } else if (error < cfg.cornerStraightenAngle && !narrowTurn && dropAhead < 1.0D) {
             straightTicks++;
             cornerTicks = 0;
             if (straightTicks >= cfg.cornerRestoreTicks && shiftCooldown == 0 && cornerShiftDown > 0) {

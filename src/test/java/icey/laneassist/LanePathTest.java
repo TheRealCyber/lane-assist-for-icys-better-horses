@@ -244,4 +244,34 @@ class LanePathTest {
         assertFalse(LanePath.isOpenStraight(gapped, 0.0F, 14, 12.0D));
     }
 
+    @Test
+    void smoothedBendDoesNotSpikeOnGentleDiagonalRoads() {
+        // Alternating E/SE steps form a gentle ~22 deg diagonal road; smoothed
+        // bend stays well below the 45 deg single-step spike.
+        List<LanePath.GridPos> diagonal = new java.util.ArrayList<>();
+        int x = 0;
+        for (int z = 0; z < 16; z++) {
+            if (z % 2 == 1) {
+                x++;
+            }
+            diagonal.add(new LanePath.GridPos(x, 64, z));
+        }
+        float bend = LanePath.maxBendAhead(diagonal, -22.5F, 12);
+        assertTrue(bend < 20.0F, "expected gentle diagonal bend < 20, got " + bend);
+        assertTrue(LanePath.isOpenStraight(diagonal, -22.5F, 14, 20.0D));
+    }
+
+    @Test
+    void maxDropAheadDetectsSteepDropsOnly() {
+        TestView view = new TestView();
+        List<LanePath.GridPos> chain = new java.util.ArrayList<>();
+        for (int z = 0; z < 6; z++) {
+            int y = z >= 3 ? 62 : 64;
+            LanePath.GridPos p = new LanePath.GridPos(0, y, z);
+            view.paths.add(p);
+            chain.add(p);
+        }
+        assertEquals(2.0D, LanePath.maxDropAhead(view, chain, 5), 0.01D);
+    }
+
 }
