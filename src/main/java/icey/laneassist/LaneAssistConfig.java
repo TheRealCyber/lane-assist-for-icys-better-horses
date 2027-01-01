@@ -620,6 +620,60 @@ public final class LaneAssistConfig {
         /** Show the small state badge next to the hotbar (Armed / Active / Manual / Capped). */
         public boolean showHudBadge = true;
 
+        /** Show the separate left-side Nudge Learnt / Nudge Followed HUD badge. */
+        public boolean showNudgeHud = true;
+
+        /** How long (seconds) the left-side Nudge HUD badge stays visible. */
+        public double nudgeHudSeconds = 4.5D;
+
+        /** Horizontal pixel offset applied to both HUD badges (positive = right). */
+        public int hudOffsetX = 0;
+
+        /** Vertical pixel offset applied to both HUD badges (positive = up). */
+        public int hudOffsetY = 0;
+
+        /**
+         * Target gear when committing through a junction using a saved/learnt
+         * nudge: 0 = keep current gear, 1 = walk, 2 = trot (default), 3 = canter.
+         */
+        public int nudgeFollowedGear = 2;
+
+        /**
+         * Smart gallop (max speed): even with Dangerous Mode on, only allow
+         * gallop when the road ahead is smooth, straight, and junction-free.
+         */
+        public boolean smartGallop = true;
+
+        /** Straight, gap-free blocks required ahead before gallop is allowed. */
+        public int gallopOpenBlocks = 14;
+
+        /** Maximum bend (degrees) allowed within the gallop lookahead stretch. */
+        public double gallopMaxBendAngle = 12.0D;
+
+        /** Slow down for bends using lookahead curvature before entering the turn. */
+        public boolean preemptiveCorners = true;
+
+        /** Enable cart/wagon/coach-specific steering, junction margins, and gear caps. */
+        public boolean cartsEnabled = true;
+
+        /** Highest lane-assist gear when pulling a buggy cart (1=walk..4=gallop). */
+        public int cartBuggyMaxGear = 3;
+
+        /** Highest lane-assist gear when pulling a wagon (1=walk..4=gallop). */
+        public int cartWagonMaxGear = 2;
+
+        /** Highest lane-assist gear when pulling a coach (1=walk..4=gallop). */
+        public int cartCoachMaxGear = 2;
+
+        /** Turn-rate multiplier while pulling a buggy cart. */
+        public double cartTurnScaleBuggy = 0.65D;
+
+        /** Turn-rate multiplier while pulling a wagon. */
+        public double cartTurnScaleWagon = 0.50D;
+
+        /** Turn-rate multiplier while pulling a coach. */
+        public double cartTurnScaleCoach = 0.40D;
+
         /** Mark saved junctions nearby with particles while riding (visualise remembered junctions). */
         public boolean showJunctionMarkers = true;
 

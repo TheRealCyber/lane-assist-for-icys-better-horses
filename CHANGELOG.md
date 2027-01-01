@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.0rc
+
+- **Vanilla horse & vanilla server support:** You can now use lane assist on vanilla horses (and on vanilla
+  multiplayer servers that don't have Icy's Better Horses installed) with automatic forward walking and
+  steering. *(Better Horses is still required on your client; full gear control applies on Better Horses
+  servers.)*
+- **Cart-aware driving:** Automatically adjusts steering, braking, junction clearance, and speed caps when
+  pulling a buggy cart, wagon, or stagecoach — wider turns, earlier slowdowns, longer turn clearance, and a
+  new **Carts** tab to tune max gear and turn rate per cart type (defaults: Canter for Buggy, Trot for Wagon
+  and Coach).
+- **Smart open-stretch gallop & pre-emptive corner braking:** With Dangerous Mode enabled, gallop is now
+  used only on smooth, straight, junction-free stretches ahead and automatically drops back to canter before
+  bends, gaps, or junctions so turns aren't missed. Corner braking also reads curves ahead before you enter
+  them.
+- **Saved nudges pass through at Trot:** Taking a junction using a saved/learnt nudge now defaults to **Trot**
+  instead of Walk (configurable: Keep, Walk, Trot, or Canter).
+- **Redesigned settings screen:** Rebuilt into a clean two-column scrollable layout with title and short
+  description on the left, aligned toggles/sliders on the right, a modified-setting dot and inline reset
+  button on every row, and a new **Carts** tab.
+- **New `Open Settings` keybind (`O`):** Opens the settings screen directly in-game, with or without Mod Menu.
+- **Separate Nudge HUD settings & HUD offsets:** Toggle the left-side `Nudge Learnt` / `Nudge Followed` badge
+  independently from the right-side status badge, adjust how long it stays visible (`2`–`10s`), and fine-tune
+  horizontal/vertical HUD offsets for custom hotbar mods.
+
 ## 1.2.1
 
 - **Fixed freecam camera drifting forward:** Entering freecam while riding in gear no longer moves the freecam

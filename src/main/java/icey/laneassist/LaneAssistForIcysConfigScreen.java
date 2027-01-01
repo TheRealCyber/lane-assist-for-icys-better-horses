@@ -5,44 +5,52 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
- * Mod Menu settings screen for lane assist, built from vanilla widgets so it
- * has no dependency beyond Mod Menu itself (which loads this class only when
- * installed).
+ * Clean two-column settings screen built purely from vanilla widgets so it
+ * works both from Mod Menu and from the in-game Open Settings keybind (O).
  *
- * <p>Every option has a visible title above its control (or beside it on very
- * short windows), so nothing needs hovering to understand. A search box filters
- * all settings, and each category can be reset on its own. Edits happen on a
- * draft copy of the config: Done applies and saves it, Cancel or Esc leaves the
- * live config untouched.</p>
+ * <p>Every setting sits inside a scrollable card panel with its title and a
+ * short description on the left, its control neatly aligned on the right, a
+ * gold dot when changed from default, and an inline reset button. Edits happen
+ * on a draft copy: Done applies and saves, Cancel/Esc discards.</p>
  */
 public final class LaneAssistForIcysConfigScreen extends Screen {
 
     private static final String PREFIX = "config.lane-assist-for-icys-better-horses.";
-    // GuiGraphicsExtractor text colours are ARGB - the alpha byte matters.
     private static final int WHITE = 0xFFFFFFFF;
-    private static final int GREY = 0xFFB0B0B0;
-    private static final int GREEN = 0xFF9BE89B;
+    private static final int MUTED = 0xFFB0B6C0;
+    private static final int DESC = 0xFF8E96A4;
+    private static final int ACCENT = 0xFF7AD7F0;
+    private static final int GREEN = 0xFF8CE28C;
     private static final int GOLD = 0xFFFFD866;
+    private static final int PANEL_BG = 0xB8101318;
+    private static final int PANEL_BORDER = 0xCC2C333F;
+    private static final int ROW_ALT = 0x26FFFFFF;
+    private static final int ROW_HOVER = 0x1A7AD7F0;
+    private static final int SCROLL_TRACK = 0x40FFFFFF;
+    private static final int SCROLL_THUMB = 0xB07AD7F0;
+    private static final int ROW_HEIGHT = 34;
+    private static final int CONTROL_HEIGHT = 20;
+    private static final int RESET_BTN_WIDTH = 20;
 
     private enum Category {
         OVERVIEW,
-        INTERSECTIONS,
         LANE_KEEPING,
+        INTERSECTIONS,
+        CARTS,
         GEARS,
         FEEDBACK;
 
@@ -51,24 +59,25 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
         }
     }
 
-    private record LabelRow(int x, int y, int width, int textY, String labelKey, Category category,
-                            String tooltipKey) {}
+    private record RenderedRow(int x, int y, int width, int height, String labelKey,
+                               Category category, String tooltipKey, boolean modified) {}
 
     @FunctionalInterface
     private interface ControlFactory {
         AbstractWidget create(int x, int y, int width, int height);
     }
 
-    private record OptionRow(Category category, String labelKey, String tooltipKey, ControlFactory factory) {}
+    private record OptionRow(Category category, String labelKey, String tooltipKey,
+                             BooleanSupplier isModified, Runnable resetOne, ControlFactory factory) {}
 
     private record ActionButton(Component label, String tooltipKey, Runnable action) {}
 
     private final Screen parent;
     private LaneAssistConfig.Data draft;
+    private final LaneAssistConfig.Data defaults = new LaneAssistConfig.Data();
     private Category category = Category.OVERVIEW;
-    private final List<LabelRow> labels = new ArrayList<>();
+    private final List<RenderedRow> renderedRows = new ArrayList<>();
 
-    // Search / paging state is kept across widget rebuilds.
     private String searchText = "";
     private String searchQuery = "";
     private EditBox searchBox;
@@ -84,7 +93,8 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
     private int contentLeft;
     private int contentRight;
     private int contentWidth;
-    private int rowsTop;
+    private int panelTop;
+    private int panelBottom;
     private int footerY;
     private int searchWidth;
 
@@ -95,45 +105,56 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
         if (this.draft.straightJunctions == null) {
             this.draft.straightJunctions = new ArrayList<>();
         }
+        if (this.draft.nudges == null) {
+            this.draft.nudges = new ArrayList<>();
+        }
     }
 
     @Override
     protected void init() {
-        labels.clear();
-        contentWidth = Math.min(460, Math.max(160, width - 24));
+        renderedRows.clear();
+        contentWidth = Math.min(540, Math.max(220, width - 28));
         contentLeft = (width - contentWidth) / 2;
         contentRight = contentLeft + contentWidth;
-        rowsTop = 73;
+        int tabsY = 30;
+        int searchY = 54;
+        panelTop = 74;
         footerY = height - 26;
+
+        List<ActionButton> actions = searchQuery.isEmpty() ? actionsFor(category) : List.of();
+        int actionReserve = actions.isEmpty() ? 0 : 24;
+        panelBottom = footerY - 6 - actionReserve;
 
         // Category tabs.
         Category[] categories = Category.values();
-        int tabGap = 4;
+        int tabGap = 3;
         int tabWidth = (contentWidth - tabGap * (categories.length - 1)) / categories.length;
         int tabX = contentLeft;
         for (Category option : categories) {
-            boolean active = option == category;
+            boolean active = option == category && searchQuery.isEmpty();
             Component text = Component.translatable(PREFIX + "category." + option.key());
             if (active) {
-                text = text.copy().withStyle(ChatFormatting.AQUA, ChatFormatting.UNDERLINE);
+                text = text.copy().withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD);
             }
             Category target = option;
             addRenderableWidget(Button.builder(text, button -> minecraft.execute(() -> {
-                if (category != target) {
+                if (category != target || !searchQuery.isEmpty()) {
                     category = target;
+                    searchText = "";
+                    searchQuery = "";
                     scrollOffset = 0;
                     statusMessage = null;
                     focusSearch = false;
                     searchCursor = 0;
                     rebuildWidgets();
                 }
-            })).bounds(tabX, 32, tabWidth, 20).build());
+            })).bounds(tabX, tabsY, tabWidth, 20).build());
             tabX += tabWidth + tabGap;
         }
 
-        // Search box (filters settings across every category).
-        searchWidth = Math.min(230, Math.max(100, contentWidth - 130));
-        EditBox box = new EditBox(font, contentLeft, 55, searchWidth, 14,
+        // Compact search bar.
+        searchWidth = Math.min(240, Math.max(120, contentWidth - 130));
+        EditBox box = new EditBox(font, contentLeft, searchY, searchWidth, 16,
                 Component.translatable(PREFIX + "search"));
         this.searchBox = box;
         box.setHint(Component.translatable(PREFIX + "search.hint"));
@@ -161,97 +182,67 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
         });
         addRenderableWidget(box);
 
-        // Rows: current tab, or every matching setting while searching.
+        // Two-column scrollable rows inside the inset card.
         List<OptionRow> rows = rowsMatchingSearch();
         matchedRowCount = rows.size();
-        List<ActionButton> actions = searchQuery.isEmpty() ? actionsFor(category) : List.of();
-        int actionReserve = actions.isEmpty() ? 0 : 22;
-        int rowsBottom = footerY - 4 - actionReserve;
-        int available = Math.max(18, rowsBottom - rowsTop);
+        int available = Math.max(ROW_HEIGHT, panelBottom - panelTop - 6);
+        int maxVisible = Math.max(1, available / ROW_HEIGHT);
+        scrollOffset = Math.clamp(scrollOffset, 0, Math.max(0, rows.size() - maxVisible));
+        visibleRowCount = Math.min(rows.size(), maxVisible);
 
-        int rowHeight;
-        int controlHeight;
-        boolean twoLine;
-        if (!searchQuery.isEmpty()) {
-            int maxVisible = Math.max(1, available / 18);
-            scrollOffset = Math.clamp(scrollOffset, 0, Math.max(0, rows.size() - maxVisible));
-            visibleRowCount = Math.min(rows.size(), maxVisible);
-            int shown = Math.max(1, visibleRowCount);
-            rowHeight = Math.min(22, Math.max(18, available / shown));
-            controlHeight = Math.min(18, rowHeight);
-            twoLine = false;
-        } else {
-            scrollOffset = 0;
-            visibleRowCount = rows.size();
-            twoLine = !rows.isEmpty() && available >= rows.size() * 28;
-            if (twoLine) {
-                rowHeight = Math.min(40, available / rows.size());
-                controlHeight = Math.max(12, Math.min(18, rowHeight - 12));
-            } else {
-                rowHeight = Math.max(14, Math.min(22, available / Math.max(1, rows.size())));
-                controlHeight = Math.min(18, rowHeight);
-            }
-        }
+        boolean needsScroll = rows.size() > maxVisible;
+        int innerLeft = contentLeft + 6;
+        int innerRight = contentRight - (needsScroll ? 12 : 6);
+        int innerWidth = Math.max(160, innerRight - innerLeft);
+        int controlWidth = Math.min(168, Math.max(100, innerWidth / 3));
+        int resetSlot = RESET_BTN_WIDTH + 4;
+        int controlX = innerRight - resetSlot - controlWidth;
+        int resetX = innerRight - RESET_BTN_WIDTH;
+        int labelWidth = Math.max(60, controlX - innerLeft - 10);
 
-        int compactControlWidth = Math.min(170, Math.max(90, contentWidth / 5 * 2));
-        int compactLabelWidth = contentWidth - compactControlWidth - 10;
+        int y = panelTop + 3;
         int end = Math.min(rows.size(), scrollOffset + visibleRowCount);
-        int y = rowsTop;
         for (int i = scrollOffset; i < end; i++) {
             OptionRow row = rows.get(i);
-            int controlX;
-            int controlY;
-            int controlW;
-            int labelX;
-            int labelW;
-            int textY;
-            if (twoLine) {
-                // Title on its own line, control full width underneath.
-                labelX = contentLeft;
-                labelW = contentWidth;
-                textY = y + 1;
-                controlX = contentLeft;
-                controlY = y + rowHeight - controlHeight - 1;
-                controlW = contentWidth;
-                labels.add(new LabelRow(labelX, y, labelW, textY, row.labelKey(), row.category(),
-                        row.tooltipKey()));
-                y += rowHeight;
-            } else {
-                // Compact side-by-side row (still shows the title; used when height is tight or searching).
-                labelX = contentLeft;
-                labelW = compactLabelWidth;
-                controlX = contentRight - compactControlWidth;
-                controlW = compactControlWidth;
-                textY = y + (rowHeight - 8) / 2;
-                controlY = y + (rowHeight - controlHeight) / 2;
-                labels.add(new LabelRow(labelX, y, labelW, textY, row.labelKey(), row.category(),
-                        row.tooltipKey()));
-                y += rowHeight;
-            }
-            AbstractWidget control = row.factory().create(controlX, controlY, controlW, controlHeight);
+            boolean modified = row.isModified().getAsBoolean();
+            int controlY = y + (ROW_HEIGHT - CONTROL_HEIGHT) / 2;
+
+            AbstractWidget control = row.factory().create(controlX, controlY, controlWidth, CONTROL_HEIGHT);
             control.setTooltip(Tooltip.create(Component.translatable(row.tooltipKey())));
             addRenderableWidget(control);
+
+            Button resetOne = Button.builder(Component.translatable(PREFIX + "btn.reset_one"), b ->
+                    minecraft.execute(() -> {
+                        row.resetOne().run();
+                        statusMessage = null;
+                        rebuildWidgets();
+                    })).bounds(resetX, controlY, RESET_BTN_WIDTH, CONTROL_HEIGHT).build();
+            resetOne.active = modified;
+            resetOne.setTooltip(Tooltip.create(Component.translatable(PREFIX + "btn.reset_one.tooltip")));
+            addRenderableWidget(resetOne);
+
+            renderedRows.add(new RenderedRow(innerLeft, y, labelWidth, ROW_HEIGHT,
+                    row.labelKey(), row.category(), row.tooltipKey(), modified));
+            y += ROW_HEIGHT;
         }
 
-        // Tab-specific action (copy last scan / clear saved junctions).
+        // Category action buttons (Saved nudges, Clear, Road blocks, Copy last scan).
+        int actionY = panelBottom + 4;
         statusX = contentLeft;
-        statusY = rowsBottom + 6;
+        statusY = actionY + 6;
         int actionX = contentLeft;
         for (ActionButton action : actions) {
+            int btnW = Math.min(190, Math.max(100, (contentWidth - 8) / Math.max(1, actions.size())));
             Button button = Button.builder(action.label(), b -> action.action().run())
-                    .bounds(actionX, rowsBottom + 2, Math.min(200, contentWidth), 18).build();
+                    .bounds(actionX, actionY, btnW, 18).build();
             button.setTooltip(Tooltip.create(Component.translatable(action.tooltipKey())));
             addRenderableWidget(button);
-            actionX += Math.min(200, contentWidth) + 8;
+            actionX += btnW + 6;
             statusX = actionX;
-        }
-        if (actions.isEmpty()) {
-            statusX = contentLeft;
-            statusY = footerY;
         }
 
         // Footer: Reset Tab | Reset All | Cancel | Done.
-        int gap = 4;
+        int gap = 5;
         int buttonWidth = (contentWidth - gap * 3) / 4;
         int footerX = contentLeft;
         Button resetTab = Button.builder(Component.translatable(PREFIX + "reset_tab"), button ->
@@ -264,12 +255,14 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
         resetTab.setTooltip(Tooltip.create(Component.translatable(PREFIX + "reset_tab.tooltip")));
         addRenderableWidget(resetTab);
         footerX += buttonWidth + gap;
+
         Button resetAll = Button.builder(Component.translatable(PREFIX + "reset"), button ->
                 minecraft.execute(() -> {
-                    java.util.List<LaneAssistConfig.JunctionMark> savedJunctions = draft.straightJunctions;
+                    List<LaneAssistConfig.JunctionMark> savedJunctions = draft.straightJunctions;
+                    List<LaneAssistConfig.Nudge> savedNudges = draft.nudges;
                     draft = new LaneAssistConfig.Data();
-                    draft.straightJunctions = savedJunctions == null
-                            ? new ArrayList<>() : savedJunctions;
+                    draft.straightJunctions = savedJunctions == null ? new ArrayList<>() : savedJunctions;
+                    draft.nudges = savedNudges == null ? new ArrayList<>() : savedNudges;
                     statusMessage = null;
                     scrollOffset = 0;
                     rebuildWidgets();
@@ -277,9 +270,11 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
         resetAll.setTooltip(Tooltip.create(Component.translatable(PREFIX + "reset.tooltip")));
         addRenderableWidget(resetAll);
         footerX += buttonWidth + gap;
+
         addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> onClose())
                 .bounds(footerX, footerY, buttonWidth, 20).build());
         footerX += buttonWidth + gap;
+
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
             LaneAssistConfig.apply(draft);
             minecraft.gui.setScreen(parent);
@@ -331,39 +326,93 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor extractor, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
-        extractor.centeredText(font, title, width / 2, 7, WHITE);
-        extractor.centeredText(font,
-                Component.translatable(PREFIX + "category." + category.key() + ".desc"),
-                width / 2, 18, GREY);
+        // Draw inset card background BEFORE widgets so controls sit crisply inside it.
+        extractor.fill(contentLeft - 1, panelTop - 1, contentRight + 1, panelBottom + 1, PANEL_BORDER);
+        extractor.fill(contentLeft, panelTop, contentRight, panelBottom, PANEL_BG);
 
-        if (!searchQuery.isEmpty() && matchedRowCount > 0) {
-            int from = scrollOffset + 1;
-            int to = Math.min(matchedRowCount, scrollOffset + visibleRowCount);
-            Component info = Component.translatable(PREFIX + "search.count", from, to, matchedRowCount);
-            int infoX = contentLeft + searchWidth + 8;
-            if (infoX + font.width(info) <= contentRight) {
-                extractor.text(font, info, infoX, 58, GREY);
+        for (int i = 0; i < renderedRows.size(); i++) {
+            RenderedRow row = renderedRows.get(i);
+            int rowLeft = contentLeft + 2;
+            int rowRight = contentRight - (matchedRowCount > visibleRowCount ? 10 : 2);
+            boolean hovered = mouseX >= rowLeft && mouseX < rowRight
+                    && mouseY >= row.y() && mouseY < row.y() + row.height();
+            if (hovered) {
+                extractor.fill(rowLeft, row.y(), rowRight, row.y() + row.height(), ROW_HOVER);
+            } else if (i % 2 == 1) {
+                extractor.fill(rowLeft, row.y(), rowRight, row.y() + row.height(), ROW_ALT);
             }
         }
 
-        for (LabelRow row : labels) {
-            Component text = Component.translatable(row.labelKey());
-            if (!searchQuery.isEmpty()) {
-                text = Component.translatable(PREFIX + "category." + row.category().key())
-                        .append(" - ").append(text);
+        // Scrollbar thumb when list overflows.
+        if (matchedRowCount > visibleRowCount) {
+            int trackX = contentRight - 6;
+            int trackTop = panelTop + 4;
+            int trackBottom = panelBottom - 4;
+            int trackH = Math.max(12, trackBottom - trackTop);
+            extractor.fill(trackX, trackTop, trackX + 3, trackBottom, SCROLL_TRACK);
+            int thumbH = Math.max(14, (trackH * visibleRowCount) / matchedRowCount);
+            int maxOffset = Math.max(1, matchedRowCount - visibleRowCount);
+            int thumbY = trackTop + ((trackH - thumbH) * scrollOffset) / maxOffset;
+            extractor.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, SCROLL_THUMB);
+        }
+
+        super.extractRenderState(extractor, mouseX, mouseY, partialTick);
+
+        // Header title & active category description.
+        extractor.centeredText(font, title.copy().withStyle(ChatFormatting.BOLD), width / 2, 7, WHITE);
+        Component subtitle = searchQuery.isEmpty()
+                ? Component.translatable(PREFIX + "category." + category.key() + ".desc")
+                : Component.translatable(PREFIX + "search.count",
+                        matchedRowCount == 0 ? 0 : scrollOffset + 1,
+                        Math.min(matchedRowCount, scrollOffset + visibleRowCount),
+                        matchedRowCount);
+        extractor.centeredText(font, subtitle, width / 2, 18, MUTED);
+
+        // Right-of-search count pill when browsing with results.
+        if (matchedRowCount > visibleRowCount) {
+            Component range = Component.translatable(PREFIX + "search.count",
+                    scrollOffset + 1,
+                    Math.min(matchedRowCount, scrollOffset + visibleRowCount),
+                    matchedRowCount);
+            int infoX = contentLeft + searchWidth + 8;
+            if (infoX + font.width(range) <= contentRight) {
+                extractor.text(font, range, infoX, 58, MUTED);
             }
-            extractor.text(font, text, row.x(), row.textY(), WHITE);
+        }
+
+        // Row labels: title + short muted description underneath.
+        for (RenderedRow row : renderedRows) {
+            int titleX = row.x();
+            if (row.modified()) {
+                extractor.text(font, Component.literal("•"), titleX, row.y() + 6, GOLD);
+                titleX += 7;
+            }
+            Component label = Component.translatable(row.labelKey());
+            if (!searchQuery.isEmpty()) {
+                label = Component.translatable(PREFIX + "category." + row.category().key())
+                        .copy().withStyle(ChatFormatting.AQUA)
+                        .append(Component.literal(" · ").withStyle(ChatFormatting.DARK_GRAY))
+                        .append(label);
+            }
+            String titleStr = font.plainSubstrByWidth(label.getString(), Math.max(30, row.width() - (row.modified() ? 7 : 0)));
+            extractor.text(font, Component.literal(titleStr).withStyle(ChatFormatting.WHITE),
+                    titleX, row.y() + 6, WHITE);
+
+            String descRaw = Component.translatable(row.tooltipKey()).getString();
+            String descStr = font.plainSubstrByWidth(descRaw, Math.max(30, row.width()));
+            extractor.text(font, Component.literal(descStr), row.x(), row.y() + 18, DESC);
+
             if (mouseX >= row.x() && mouseX < row.x() + row.width()
-                    && mouseY >= row.y() && mouseY < row.y() + 12) {
+                    && mouseY >= row.y() && mouseY < row.y() + row.height()) {
                 extractor.setTooltipForNextFrame(font,
                         Tooltip.splitTooltip(minecraft, Component.translatable(row.tooltipKey())),
                         mouseX, mouseY);
             }
         }
+
         if (matchedRowCount == 0) {
             extractor.centeredText(font, Component.translatable(PREFIX + "search.none"),
-                    width / 2, rowsTop + 8, GREY);
+                    width / 2, panelTop + 22, MUTED);
         }
         if (statusMessage != null) {
             int maxWidth = Math.max(0, contentRight - statusX);
@@ -373,7 +422,6 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
         }
     }
 
-    /** Esc, Cancel and the parent screen's back button all discard the draft. */
     @Override
     public void onClose() {
         minecraft.gui.setScreen(parent);
@@ -405,22 +453,23 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
 
     private List<ActionButton> actionsFor(Category selected) {
         return switch (selected) {
-            case INTERSECTIONS -> List.of(new ActionButton(
-                    Component.translatable(PREFIX + "action.manage_junctions",
-                            draft.nudges == null ? 0 : draft.nudges.size()),
-                    PREFIX + "action.manage_junctions.tooltip",
-                    () -> minecraft.execute(() -> minecraft.gui.setScreen(new JunctionListScreen(this, draft)))),
+            case INTERSECTIONS -> List.of(
                     new ActionButton(
-                    Component.translatable(PREFIX + "action.clear_junctions",
-                            (draft.nudges == null ? 0 : draft.nudges.size())
-                                    + (draft.straightJunctions == null ? 0 : draft.straightJunctions.size())),
-                    PREFIX + "action.clear_junctions.tooltip",
-                    () -> minecraft.execute(() -> {
-                        draft.straightJunctions = new ArrayList<>();
-                        draft.nudges = new ArrayList<>();
-                        statusMessage = Component.translatable(PREFIX + "action.junctions_cleared");
-                        rebuildWidgets();
-                    })));
+                            Component.translatable(PREFIX + "action.manage_junctions",
+                                    draft.nudges == null ? 0 : draft.nudges.size()),
+                            PREFIX + "action.manage_junctions.tooltip",
+                            () -> minecraft.execute(() -> minecraft.gui.setScreen(new JunctionListScreen(this, draft)))),
+                    new ActionButton(
+                            Component.translatable(PREFIX + "action.clear_junctions",
+                                    (draft.nudges == null ? 0 : draft.nudges.size())
+                                            + (draft.straightJunctions == null ? 0 : draft.straightJunctions.size())),
+                            PREFIX + "action.clear_junctions.tooltip",
+                            () -> minecraft.execute(() -> {
+                                draft.straightJunctions = new ArrayList<>();
+                                draft.nudges = new ArrayList<>();
+                                statusMessage = Component.translatable(PREFIX + "action.junctions_cleared");
+                                rebuildWidgets();
+                            })));
             case FEEDBACK -> List.of(new ActionButton(
                     Component.translatable(PREFIX + "action.copy_scan"),
                     PREFIX + "action.copy_scan.tooltip",
@@ -445,7 +494,6 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
     }
 
     private void resetCategoryToDefaults(Category selected) {
-        LaneAssistConfig.Data defaults = new LaneAssistConfig.Data();
         switch (selected) {
             case OVERVIEW -> {
                 draft.dangerousMode = defaults.dangerousMode;
@@ -453,18 +501,6 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                 draft.requireCruise = defaults.requireCruise;
                 draft.togglePersistent = defaults.togglePersistent;
                 draft.autoWalkWithGear = defaults.autoWalkWithGear;
-            }
-            case INTERSECTIONS -> {
-                draft.intersectionApproachBlocks = defaults.intersectionApproachBlocks;
-                draft.intersectionScanBlocks = defaults.intersectionScanBlocks;
-                draft.intersectionScanCells = defaults.intersectionScanCells;
-                draft.intersectionDecisionMargin = defaults.intersectionDecisionMargin;
-                draft.intersectionMinArmBlocks = defaults.intersectionMinArmBlocks;
-                draft.intersectionClearBlocks = defaults.intersectionClearBlocks;
-                draft.intersectionMergeBlocks = defaults.intersectionMergeBlocks;
-                draft.manualPathMinBlocks = defaults.manualPathMinBlocks;
-                draft.learnNudges = defaults.learnNudges;
-                draft.nudges = new ArrayList<>();
             }
             case LANE_KEEPING -> {
                 draft.lookaheadBlocks = defaults.lookaheadBlocks;
@@ -476,11 +512,36 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                 draft.maxStepDown = defaults.maxStepDown;
                 draft.stuckReleaseTicks = defaults.stuckReleaseTicks;
                 draft.slabsAsRoad = defaults.slabsAsRoad;
+                draft.smartGallop = defaults.smartGallop;
+                draft.gallopOpenBlocks = defaults.gallopOpenBlocks;
+                draft.gallopMaxBendAngle = defaults.gallopMaxBendAngle;
                 draft.extraPathBlocks = new ArrayList<>();
                 draft.excludedPathBlocks = new ArrayList<>();
             }
+            case INTERSECTIONS -> {
+                draft.nudgeFollowedGear = defaults.nudgeFollowedGear;
+                draft.intersectionApproachBlocks = defaults.intersectionApproachBlocks;
+                draft.intersectionScanBlocks = defaults.intersectionScanBlocks;
+                draft.intersectionScanCells = defaults.intersectionScanCells;
+                draft.intersectionDecisionMargin = defaults.intersectionDecisionMargin;
+                draft.intersectionMinArmBlocks = defaults.intersectionMinArmBlocks;
+                draft.intersectionClearBlocks = defaults.intersectionClearBlocks;
+                draft.intersectionMergeBlocks = defaults.intersectionMergeBlocks;
+                draft.manualPathMinBlocks = defaults.manualPathMinBlocks;
+                draft.learnNudges = defaults.learnNudges;
+            }
+            case CARTS -> {
+                draft.cartsEnabled = defaults.cartsEnabled;
+                draft.cartBuggyMaxGear = defaults.cartBuggyMaxGear;
+                draft.cartWagonMaxGear = defaults.cartWagonMaxGear;
+                draft.cartCoachMaxGear = defaults.cartCoachMaxGear;
+                draft.cartTurnScaleBuggy = defaults.cartTurnScaleBuggy;
+                draft.cartTurnScaleWagon = defaults.cartTurnScaleWagon;
+                draft.cartTurnScaleCoach = defaults.cartTurnScaleCoach;
+            }
             case GEARS -> {
                 draft.cornerGearDown = defaults.cornerGearDown;
+                draft.preemptiveCorners = defaults.preemptiveCorners;
                 draft.cornerGearDownAngle = defaults.cornerGearDownAngle;
                 draft.cornerStraightenAngle = defaults.cornerStraightenAngle;
                 draft.cornerRestoreTicks = defaults.cornerRestoreTicks;
@@ -488,11 +549,15 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
                 draft.capManualSpeedToGear = defaults.capManualSpeedToGear;
             }
             case FEEDBACK -> {
+                draft.showHudBadge = defaults.showHudBadge;
+                draft.showNudgeHud = defaults.showNudgeHud;
+                draft.nudgeHudSeconds = defaults.nudgeHudSeconds;
+                draft.hudOffsetX = defaults.hudOffsetX;
+                draft.hudOffsetY = defaults.hudOffsetY;
                 draft.showMessages = defaults.showMessages;
+                draft.showJunctionMarkers = defaults.showJunctionMarkers;
                 draft.debugLog = defaults.debugLog;
                 draft.debugParticles = defaults.debugParticles;
-                draft.showHudBadge = defaults.showHudBadge;
-                draft.showJunctionMarkers = defaults.showJunctionMarkers;
             }
         }
     }
@@ -500,92 +565,181 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
     private List<OptionRow> rowsFor(Category selected) {
         return switch (selected) {
             case OVERVIEW -> List.of(
-                    toggle(selected, "dangerousMode", draft.dangerousMode, value -> draft.dangerousMode = value),
-                    toggle(selected, "intersectionsEnabled", draft.intersectionsEnabled,
-                            value -> draft.intersectionsEnabled = value),
-                    toggle(selected, "requireCruise", draft.requireCruise, value -> draft.requireCruise = value),
-                    toggle(selected, "togglePersistent", draft.togglePersistent,
-                            value -> draft.togglePersistent = value),
-                    toggle(selected, "autoWalkWithGear", draft.autoWalkWithGear,
-                            value -> draft.autoWalkWithGear = value));
-            case INTERSECTIONS -> List.of(
-                    intSlider(selected, "intersectionApproachBlocks", 2, 32, 1, "unit.blocks",
-                            draft.intersectionApproachBlocks, value -> draft.intersectionApproachBlocks = value),
-                    intSlider(selected, "intersectionScanBlocks", 16, 128, 4, "unit.blocks",
-                            draft.intersectionScanBlocks, value -> draft.intersectionScanBlocks = value),
-                    intSlider(selected, "intersectionScanCells", 256, 8192, 128, "unit.cells",
-                            draft.intersectionScanCells, value -> draft.intersectionScanCells = value),
-                    doubleSlider(selected, "intersectionDecisionMargin", 0.0D, 20.0D, 0.5D, 1, "unit.blocks",
-                            draft.intersectionDecisionMargin, value -> draft.intersectionDecisionMargin = value),
-                    intSlider(selected, "intersectionMinArmBlocks", 1, 8, 1, "unit.blocks",
-                            draft.intersectionMinArmBlocks, value -> draft.intersectionMinArmBlocks = value),
-                    doubleSlider(selected, "intersectionClearBlocks", 2.0D, 12.0D, 0.5D, 1, "unit.blocks",
-                            draft.intersectionClearBlocks, value -> draft.intersectionClearBlocks = value),
-                    intSlider(selected, "intersectionMergeBlocks", 0, 32, 1, "unit.blocks",
-                            draft.intersectionMergeBlocks, value -> draft.intersectionMergeBlocks = value),
-                    intSlider(selected, "manualPathMinBlocks", 2, 10, 1, "unit.blocks",
-                            draft.manualPathMinBlocks, value -> draft.manualPathMinBlocks = value),
-                    toggle(selected, "learnNudges", draft.learnNudges,
-                            value -> draft.learnNudges = value));
+                    toggle(selected, "dangerousMode", () -> draft.dangerousMode,
+                            defaults.dangerousMode, v -> draft.dangerousMode = v),
+                    toggle(selected, "intersectionsEnabled", () -> draft.intersectionsEnabled,
+                            defaults.intersectionsEnabled, v -> draft.intersectionsEnabled = v),
+                    toggle(selected, "requireCruise", () -> draft.requireCruise,
+                            defaults.requireCruise, v -> draft.requireCruise = v),
+                    toggle(selected, "togglePersistent", () -> draft.togglePersistent,
+                            defaults.togglePersistent, v -> draft.togglePersistent = v),
+                    toggle(selected, "autoWalkWithGear", () -> draft.autoWalkWithGear,
+                            defaults.autoWalkWithGear, v -> draft.autoWalkWithGear = v));
             case LANE_KEEPING -> List.of(
+                    toggle(selected, "smartGallop", () -> draft.smartGallop,
+                            defaults.smartGallop, v -> draft.smartGallop = v),
+                    intSlider(selected, "gallopOpenBlocks", 6, 32, 1, "unit.blocks",
+                            () -> draft.gallopOpenBlocks, defaults.gallopOpenBlocks, v -> draft.gallopOpenBlocks = v),
+                    doubleSlider(selected, "gallopMaxBendAngle", 4.0D, 30.0D, 1.0D, 0, "unit.degrees",
+                            () -> draft.gallopMaxBendAngle, defaults.gallopMaxBendAngle, v -> draft.gallopMaxBendAngle = v),
                     intSlider(selected, "lookaheadBlocks", 2, 10, 1, "unit.blocks",
-                            draft.lookaheadBlocks, value -> draft.lookaheadBlocks = value),
+                            () -> draft.lookaheadBlocks, defaults.lookaheadBlocks, v -> draft.lookaheadBlocks = v),
                     intSlider(selected, "scanLengthBlocks", 6, 24, 1, "unit.blocks",
-                            draft.scanLengthBlocks, value -> draft.scanLengthBlocks = value),
+                            () -> draft.scanLengthBlocks, defaults.scanLengthBlocks, v -> draft.scanLengthBlocks = v),
                     intSlider(selected, "pathGraceTicks", 0, 60, 1, "unit.ticks",
-                            draft.pathGraceTicks, value -> draft.pathGraceTicks = value),
+                            () -> draft.pathGraceTicks, defaults.pathGraceTicks, v -> draft.pathGraceTicks = v),
                     intSlider(selected, "gapBridgeBlocks", 0, 16, 1, "unit.blocks",
-                            draft.gapBridgeBlocks, value -> draft.gapBridgeBlocks = value),
+                            () -> draft.gapBridgeBlocks, defaults.gapBridgeBlocks, v -> draft.gapBridgeBlocks = v),
                     intSlider(selected, "rampBudgetBlocks", 0, 8, 1, "unit.blocks",
-                            draft.rampBudgetBlocks, value -> draft.rampBudgetBlocks = value),
+                            () -> draft.rampBudgetBlocks, defaults.rampBudgetBlocks, v -> draft.rampBudgetBlocks = v),
                     doubleSlider(selected, "maxStepUp", 0.5D, 2.0D, 0.25D, 2, "unit.blocks",
-                            draft.maxStepUp, value -> draft.maxStepUp = value),
+                            () -> draft.maxStepUp, defaults.maxStepUp, v -> draft.maxStepUp = v),
                     doubleSlider(selected, "maxStepDown", 0.5D, 3.0D, 0.25D, 2, "unit.blocks",
-                            draft.maxStepDown, value -> draft.maxStepDown = value),
+                            () -> draft.maxStepDown, defaults.maxStepDown, v -> draft.maxStepDown = v),
                     intSlider(selected, "stuckReleaseTicks", 10, 120, 5, "unit.ticks",
-                            draft.stuckReleaseTicks, value -> draft.stuckReleaseTicks = value),
-                    toggle(selected, "slabsAsRoad", draft.slabsAsRoad,
-                            value -> draft.slabsAsRoad = value));
+                            () -> draft.stuckReleaseTicks, defaults.stuckReleaseTicks, v -> draft.stuckReleaseTicks = v),
+                    toggle(selected, "slabsAsRoad", () -> draft.slabsAsRoad,
+                            defaults.slabsAsRoad, v -> draft.slabsAsRoad = v));
+            case INTERSECTIONS -> List.of(
+                    gearChoice(selected, "nudgeFollowedGear", new int[]{0, 1, 2, 3},
+                            () -> draft.nudgeFollowedGear, defaults.nudgeFollowedGear, v -> draft.nudgeFollowedGear = v),
+                    toggle(selected, "learnNudges", () -> draft.learnNudges,
+                            defaults.learnNudges, v -> draft.learnNudges = v),
+                    intSlider(selected, "intersectionApproachBlocks", 2, 32, 1, "unit.blocks",
+                            () -> draft.intersectionApproachBlocks, defaults.intersectionApproachBlocks, v -> draft.intersectionApproachBlocks = v),
+                    intSlider(selected, "intersectionScanBlocks", 16, 128, 4, "unit.blocks",
+                            () -> draft.intersectionScanBlocks, defaults.intersectionScanBlocks, v -> draft.intersectionScanBlocks = v),
+                    intSlider(selected, "intersectionScanCells", 256, 8192, 128, "unit.cells",
+                            () -> draft.intersectionScanCells, defaults.intersectionScanCells, v -> draft.intersectionScanCells = v),
+                    doubleSlider(selected, "intersectionDecisionMargin", 0.0D, 20.0D, 0.5D, 1, "unit.blocks",
+                            () -> draft.intersectionDecisionMargin, defaults.intersectionDecisionMargin, v -> draft.intersectionDecisionMargin = v),
+                    intSlider(selected, "intersectionMinArmBlocks", 1, 8, 1, "unit.blocks",
+                            () -> draft.intersectionMinArmBlocks, defaults.intersectionMinArmBlocks, v -> draft.intersectionMinArmBlocks = v),
+                    doubleSlider(selected, "intersectionClearBlocks", 2.0D, 12.0D, 0.5D, 1, "unit.blocks",
+                            () -> draft.intersectionClearBlocks, defaults.intersectionClearBlocks, v -> draft.intersectionClearBlocks = v),
+                    intSlider(selected, "intersectionMergeBlocks", 0, 32, 1, "unit.blocks",
+                            () -> draft.intersectionMergeBlocks, defaults.intersectionMergeBlocks, v -> draft.intersectionMergeBlocks = v),
+                    intSlider(selected, "manualPathMinBlocks", 2, 10, 1, "unit.blocks",
+                            () -> draft.manualPathMinBlocks, defaults.manualPathMinBlocks, v -> draft.manualPathMinBlocks = v));
+            case CARTS -> List.of(
+                    toggle(selected, "cartsEnabled", () -> draft.cartsEnabled,
+                            defaults.cartsEnabled, v -> draft.cartsEnabled = v),
+                    gearChoice(selected, "cartBuggyMaxGear", new int[]{1, 2, 3, 4},
+                            () -> draft.cartBuggyMaxGear, defaults.cartBuggyMaxGear, v -> draft.cartBuggyMaxGear = v),
+                    gearChoice(selected, "cartWagonMaxGear", new int[]{1, 2, 3, 4},
+                            () -> draft.cartWagonMaxGear, defaults.cartWagonMaxGear, v -> draft.cartWagonMaxGear = v),
+                    gearChoice(selected, "cartCoachMaxGear", new int[]{1, 2, 3, 4},
+                            () -> draft.cartCoachMaxGear, defaults.cartCoachMaxGear, v -> draft.cartCoachMaxGear = v),
+                    doubleSlider(selected, "cartTurnScaleBuggy", 0.25D, 1.0D, 0.05D, 2, "unit.mult",
+                            () -> draft.cartTurnScaleBuggy, defaults.cartTurnScaleBuggy, v -> draft.cartTurnScaleBuggy = v),
+                    doubleSlider(selected, "cartTurnScaleWagon", 0.25D, 1.0D, 0.05D, 2, "unit.mult",
+                            () -> draft.cartTurnScaleWagon, defaults.cartTurnScaleWagon, v -> draft.cartTurnScaleWagon = v),
+                    doubleSlider(selected, "cartTurnScaleCoach", 0.20D, 1.0D, 0.05D, 2, "unit.mult",
+                            () -> draft.cartTurnScaleCoach, defaults.cartTurnScaleCoach, v -> draft.cartTurnScaleCoach = v));
             case GEARS -> List.of(
-                    toggle(selected, "cornerGearDown", draft.cornerGearDown, value -> draft.cornerGearDown = value),
+                    toggle(selected, "cornerGearDown", () -> draft.cornerGearDown,
+                            defaults.cornerGearDown, v -> draft.cornerGearDown = v),
+                    toggle(selected, "preemptiveCorners", () -> draft.preemptiveCorners,
+                            defaults.preemptiveCorners, v -> draft.preemptiveCorners = v),
                     doubleSlider(selected, "cornerGearDownAngle", 5.0D, 45.0D, 1.0D, 0, "unit.degrees",
-                            draft.cornerGearDownAngle, value -> draft.cornerGearDownAngle = value),
+                            () -> draft.cornerGearDownAngle, defaults.cornerGearDownAngle, v -> draft.cornerGearDownAngle = v),
                     doubleSlider(selected, "cornerStraightenAngle", 2.0D, 30.0D, 1.0D, 0, "unit.degrees",
-                            draft.cornerStraightenAngle, value -> draft.cornerStraightenAngle = value),
+                            () -> draft.cornerStraightenAngle, defaults.cornerStraightenAngle, v -> draft.cornerStraightenAngle = v),
                     intSlider(selected, "cornerRestoreTicks", 5, 100, 5, "unit.ticks",
-                            draft.cornerRestoreTicks, value -> draft.cornerRestoreTicks = value),
+                            () -> draft.cornerRestoreTicks, defaults.cornerRestoreTicks, v -> draft.cornerRestoreTicks = v),
                     intSlider(selected, "cornerShiftCooldownTicks", 0, 40, 1, "unit.ticks",
-                            draft.cornerShiftCooldownTicks, value -> draft.cornerShiftCooldownTicks = value),
-                    toggle(selected, "capManualSpeedToGear", draft.capManualSpeedToGear,
-                            value -> draft.capManualSpeedToGear = value));
+                            () -> draft.cornerShiftCooldownTicks, defaults.cornerShiftCooldownTicks, v -> draft.cornerShiftCooldownTicks = v),
+                    toggle(selected, "capManualSpeedToGear", () -> draft.capManualSpeedToGear,
+                            defaults.capManualSpeedToGear, v -> draft.capManualSpeedToGear = v));
             case FEEDBACK -> List.of(
-                    toggle(selected, "showMessages", draft.showMessages, value -> draft.showMessages = value),
-                    toggle(selected, "showHudBadge", draft.showHudBadge, value -> draft.showHudBadge = value),
-                    toggle(selected, "showJunctionMarkers", draft.showJunctionMarkers,
-                            value -> draft.showJunctionMarkers = value),
-                    toggle(selected, "debugLog", draft.debugLog, value -> draft.debugLog = value),
-                    toggle(selected, "debugParticles", draft.debugParticles, value -> draft.debugParticles = value));
+                    toggle(selected, "showHudBadge", () -> draft.showHudBadge,
+                            defaults.showHudBadge, v -> draft.showHudBadge = v),
+                    toggle(selected, "showNudgeHud", () -> draft.showNudgeHud,
+                            defaults.showNudgeHud, v -> draft.showNudgeHud = v),
+                    doubleSlider(selected, "nudgeHudSeconds", 2.0D, 10.0D, 0.5D, 1, "unit.seconds",
+                            () -> draft.nudgeHudSeconds, defaults.nudgeHudSeconds, v -> draft.nudgeHudSeconds = v),
+                    intSlider(selected, "hudOffsetX", -120, 120, 2, "unit.pixels",
+                            () -> draft.hudOffsetX, defaults.hudOffsetX, v -> draft.hudOffsetX = v),
+                    intSlider(selected, "hudOffsetY", -120, 120, 2, "unit.pixels",
+                            () -> draft.hudOffsetY, defaults.hudOffsetY, v -> draft.hudOffsetY = v),
+                    toggle(selected, "showMessages", () -> draft.showMessages,
+                            defaults.showMessages, v -> draft.showMessages = v),
+                    toggle(selected, "showJunctionMarkers", () -> draft.showJunctionMarkers,
+                            defaults.showJunctionMarkers, v -> draft.showJunctionMarkers = v),
+                    toggle(selected, "debugLog", () -> draft.debugLog,
+                            defaults.debugLog, v -> draft.debugLog = v),
+                    toggle(selected, "debugParticles", () -> draft.debugParticles,
+                            defaults.debugParticles, v -> draft.debugParticles = v));
         };
     }
 
-    private OptionRow toggle(Category selected, String name, boolean initial, Consumer<Boolean> setter) {
-        return new OptionRow(selected, optionLabel(name), optionTooltip(name), (x, y, width, height) ->
-                CycleButton.onOffBuilder(initial).create(x, y, width, height,
-                        Component.translatable(optionLabel(name)),
-                        (button, value) -> setter.accept(value)));
+    private OptionRow toggle(Category selected, String name, BooleanSupplier getter,
+                             boolean defVal, Consumer<Boolean> setter) {
+        return new OptionRow(selected, optionLabel(name), optionTooltip(name),
+                () -> getter.getAsBoolean() != defVal,
+                () -> setter.accept(defVal),
+                (x, y, width, height) -> {
+                    boolean current = getter.getAsBoolean();
+                    Component label = current
+                            ? CommonComponents.OPTION_ON.copy().withStyle(ChatFormatting.GREEN)
+                            : CommonComponents.OPTION_OFF.copy().withStyle(ChatFormatting.GRAY);
+                    return Button.builder(label, button -> minecraft.execute(() -> {
+                        setter.accept(!getter.getAsBoolean());
+                        rebuildWidgets();
+                    })).bounds(x, y, width, height).build();
+                });
+    }
+
+    private OptionRow gearChoice(Category selected, String name, int[] choices,
+                                 java.util.function.IntSupplier getter, int defVal, Consumer<Integer> setter) {
+        return new OptionRow(selected, optionLabel(name), optionTooltip(name),
+                () -> getter.getAsInt() != defVal,
+                () -> setter.accept(defVal),
+                (x, y, width, height) -> {
+                    int current = getter.getAsInt();
+                    Component label = gearLabel(current).copy().withStyle(ChatFormatting.AQUA);
+                    return Button.builder(label, button -> minecraft.execute(() -> {
+                        int idx = 0;
+                        int val = getter.getAsInt();
+                        for (int i = 0; i < choices.length; i++) {
+                            if (choices[i] == val) {
+                                idx = i;
+                                break;
+                            }
+                        }
+                        setter.accept(choices[(idx + 1) % choices.length]);
+                        rebuildWidgets();
+                    })).bounds(x, y, width, height).build();
+                });
+    }
+
+    private static Component gearLabel(int gear) {
+        return Component.translatable(switch (gear) {
+            case 1 -> PREFIX + "gear.walk";
+            case 2 -> PREFIX + "gear.trot";
+            case 3 -> PREFIX + "gear.canter";
+            case 4 -> PREFIX + "gear.gallop";
+            default -> PREFIX + "gear.keep";
+        });
     }
 
     private OptionRow intSlider(Category selected, String name, int min, int max, int step, String unit,
-                                int initial, Consumer<Integer> setter) {
-        return new OptionRow(selected, optionLabel(name), optionTooltip(name), (x, y, width, height) ->
-                new OptionSlider(x, y, width, height, min, max, step, 0, unit, initial,
-                        value -> setter.accept((int) Math.round(value))));
+                                java.util.function.IntSupplier getter, int defVal, Consumer<Integer> setter) {
+        return new OptionRow(selected, optionLabel(name), optionTooltip(name),
+                () -> getter.getAsInt() != defVal,
+                () -> setter.accept(defVal),
+                (x, y, width, height) -> new OptionSlider(x, y, width, height, min, max, step, 0, unit,
+                        getter.getAsInt(), value -> setter.accept((int) Math.round(value))));
     }
 
     private OptionRow doubleSlider(Category selected, String name, double min, double max, double step, int decimals,
-                                   String unit, double initial, Consumer<Double> setter) {
-        return new OptionRow(selected, optionLabel(name), optionTooltip(name), (x, y, width, height) ->
-                new OptionSlider(x, y, width, height, min, max, step, decimals, unit, initial, setter));
+                                   String unit, java.util.function.DoubleSupplier getter, double defVal,
+                                   Consumer<Double> setter) {
+        return new OptionRow(selected, optionLabel(name), optionTooltip(name),
+                () -> Math.abs(getter.getAsDouble() - defVal) > 1.0E-4D,
+                () -> setter.accept(defVal),
+                (x, y, width, height) -> new OptionSlider(x, y, width, height, min, max, step, decimals, unit,
+                        getter.getAsDouble(), setter));
     }
 
     private static String optionLabel(String name) {
@@ -596,7 +750,6 @@ public final class LaneAssistForIcysConfigScreen extends Screen {
         return PREFIX + "option." + name + ".tooltip";
     }
 
-    /** Slider that snaps to a step and writes its value straight into the draft config. */
     private static final class OptionSlider extends AbstractSliderButton {
         private final double min;
         private final double max;

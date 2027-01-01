@@ -4,11 +4,13 @@ import icy.betterhorses.net.BhGears;
 import icy.betterhorses.net.BhHorseKind;
 import icy.betterhorses.net.IHorseData;
 import icy.betterhorses.net.client.HorseGearController;
+import icy.betterhorses.net.network.HorseGearPayload;
 import icey.laneassist.path.IntersectionScanner;
 import icey.laneassist.path.LaneFollower;
 import icey.laneassist.path.LanePath;
 import icey.laneassist.path.ManualPathPolicy;
 import icey.laneassist.path.PathProbe;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
@@ -68,6 +70,13 @@ public final class LaneAssistController {
     private int straightTicks;
     private int shiftCooldown;
     private int expectedGait = -1;
+    private boolean smartGallopHeldBack;
+    private boolean lastJunctionAhead;
+
+    // Mode tracking (vanilla servers / unmanaged horses, and attached carts).
+    private boolean vanillaMode;
+    private CartPolicy.CartKind activeCartKind = CartPolicy.CartKind.NONE;
+    private boolean lastApplyUsedNudge;
 
     // Intersection handling.
     private Phase phase = Phase.NONE;
@@ -92,6 +101,7 @@ public final class LaneAssistController {
     // Rider manual control and diagnostics.
     private boolean riderControl;
     private boolean freecamInputDriven;
+    private boolean vanillaInputDriven;
     private IntersectionScanner.Scan lastSeenScan;
     private String lastScanLine;
 
@@ -116,12 +126,28 @@ public final class LaneAssistController {
 
     private LaneAssistController() {}
 
-    /** Yaw override for the mixin, or {@code null} when lane assist is not steering. */
+    /** Yaw override for Better Horses' steering mixin, or {@code null}. */
     public @Nullable Float steerYaw(AbstractHorse horse) {
-        if (!engaged || phase == Phase.MANUAL || horse.getId() != horseId || !hasSteerYaw) {
+        if (vanillaMode || !engaged || phase == Phase.MANUAL || horse.getId() != horseId || !hasSteerYaw) {
             return null;
         }
         return steerYaw;
+    }
+
+    /** Yaw override for vanilla {@code AbstractHorse.getRiddenRotation}, or {@code null}. */
+    public @Nullable Float vanillaSteerYaw(AbstractHorse horse) {
+        if (!vanillaMode || !engaged || phase == Phase.MANUAL || horse.getId() != horseId || !hasSteerYaw) {
+            return null;
+        }
+        return steerYaw;
+    }
+
+    public boolean isVanillaMode() {
+        return vanillaMode;
+    }
+
+    public CartPolicy.CartKind activeCartKind() {
+        return activeCartKind;
     }
 
     public boolean isArmed() {
@@ -161,13 +187,15 @@ public final class LaneAssistController {
     }
 
     private void showNudgeLearnt(String detailKey, Object... args) {
+        long durationMs = Math.round(Math.clamp(LaneAssistConfig.get().nudgeHudSeconds, 1.0D, 15.0D) * 1000.0D);
         nudgeNotice = new NudgeNotice(true, detailKey, args,
-                System.currentTimeMillis() + NUDGE_NOTICE_DURATION_MS);
+                System.currentTimeMillis() + durationMs);
     }
 
     private void showNudgeFollowed(String detailKey, Object... args) {
+        long durationMs = Math.round(Math.clamp(LaneAssistConfig.get().nudgeHudSeconds, 1.0D, 15.0D) * 1000.0D);
         nudgeNotice = new NudgeNotice(false, detailKey, args,
-                System.currentTimeMillis() + NUDGE_NOTICE_DURATION_MS);
+                System.currentTimeMillis() + durationMs);
     }
 
     /**
@@ -248,30 +276,50 @@ public final class LaneAssistController {
         if (mc == null || player == null || player != mc.player) {
             return;
         }
-        if (!isFreecamCameraActive(mc)) {
-            freecamInputDriven = false;
-            return;
-        }
         if (!(player.input instanceof ClientInputAccess input)) {
             freecamInputDriven = false;
+            vanillaInputDriven = false;
             return;
         }
         Entity vehicle = player.getControlledVehicle();
-        boolean managed = vehicle instanceof AbstractHorse horse
-                && BhHorseKind.managed(horse)
+        boolean isHorse = vehicle instanceof AbstractHorse horse
                 && horse.getControllingPassenger() == player;
-        boolean drive = managed && FreecamPolicy.shouldDriveHorse(true, armed, isSteering(),
-                phase == Phase.MANUAL, selectedGear((AbstractHorse) vehicle));
-        if (drive || freecamInputDriven) {
-            input.laneAssist$setForward(drive);
+        boolean freecamActive = isFreecamCameraActive(mc);
+
+        if (freecamActive) {
+            vanillaInputDriven = false;
+            boolean canDrive = isHorse && (vanillaMode || BhHorseKind.managed(vehicle));
+            int gearForDrive = vanillaMode ? WALK_GEAR : selectedGear((AbstractHorse) vehicle);
+            boolean drive = canDrive && FreecamPolicy.shouldDriveHorse(true, armed, isSteering(),
+                    phase == Phase.MANUAL, gearForDrive);
+            if (drive || freecamInputDriven) {
+                input.laneAssist$setForward(drive);
+            }
+            if (drive && !vanillaMode) {
+                ensureServerGearCap((AbstractHorse) vehicle, LaneAssistConfig.get(), true);
+            }
+            if (drive != freecamInputDriven) {
+                log("FREECAM drive={} vanilla={} phase={}", drive, vanillaMode, phase);
+            }
+            freecamInputDriven = drive;
+            return;
         }
-        if (drive) {
-            ensureServerGearCap((AbstractHorse) vehicle, LaneAssistConfig.get(), true);
+
+        // Left freecam: drop the freecam flag.
+        freecamInputDriven = false;
+
+        // Vanilla mode (vanilla server or unmanaged horse): synthesize forward
+        // auto-walk while lane assist is armed and steering, unless the rider
+        // is holding a movement key.
+        boolean rawKeyDown = mc.gui.screen() == null && (mc.options.keyUp.isDown()
+                || mc.options.keyDown.isDown() || mc.options.keyLeft.isDown()
+                || mc.options.keyRight.isDown());
+        boolean driveVanilla = isHorse && vanillaMode && armed && !rawKeyDown
+                && (isSteering() || phase == Phase.MANUAL);
+        if (driveVanilla || vanillaInputDriven) {
+            input.laneAssist$setForward(driveVanilla);
         }
-        if (drive != freecamInputDriven) {
-            log("FREECAM drive={} managed={} phase={}", drive, managed, phase);
-        }
-        freecamInputDriven = drive;
+        vanillaInputDriven = driveVanilla;
     }
 
     /** Most recent junction scan, for the saved-junctions screen. */
@@ -498,6 +546,10 @@ public final class LaneAssistController {
         while (LaneAssistForIcysClient.AUTOWALK_KEY.consumeClick()) {
             autoWalkPressed = true;
         }
+        boolean openConfigPressed = false;
+        while (LaneAssistForIcysClient.OPEN_CONFIG_KEY.consumeClick()) {
+            openConfigPressed = true;
+        }
         // Keys typed into an open screen (chat, inventory, ...) must not toggle
         // or remember anything. When both keys share one physical key the
         // toggle wins, so disarming never also tries to remember a junction.
@@ -505,8 +557,14 @@ public final class LaneAssistController {
             toggled = false;
             rememberPressed = false;
             autoWalkPressed = false;
+            openConfigPressed = false;
         } else if (LaneAssistForIcysClient.LANE_KEY.same(LaneAssistForIcysClient.MEMORY_KEY)) {
             rememberPressed = false;
+        }
+
+        if (openConfigPressed) {
+            mc.gui.setScreen(new LaneAssistForIcysConfigScreen(null));
+            return;
         }
 
         // Auto-walk key: flips the one live config field the Mod Menu option
@@ -530,38 +588,49 @@ public final class LaneAssistController {
         }
         Level level = mc.level;
         Entity vehicle = player.getControlledVehicle();
-        if (!(vehicle instanceof AbstractHorse horse) || !BhHorseKind.managed(horse)
-                || horse.getControllingPassenger() != player) {
+        if (!(vehicle instanceof AbstractHorse horse) || horse.getControllingPassenger() != player) {
             handleOffHorseToggle(mc, toggled);
             reset();
             return;
         }
+        boolean bhServer = false;
+        try {
+            bhServer = ClientPlayNetworking.canSend(HorseGearPayload.TYPE);
+        } catch (RuntimeException ignored) {
+            bhServer = false;
+        }
+        boolean managedBh = bhServer && BhHorseKind.managed(horse);
+        vanillaMode = !managedBh;
         if (horse.getId() != horseId) {
             reset();
             horseId = horse.getId();
+            vanillaMode = !managedBh;
             lastMoveX = horse.getX();
             lastMoveZ = horse.getZ();
         }
 
-        IHorseData data = IHorseData.of(horse);
+        IHorseData data = managedBh ? IHorseData.of(horse) : null;
         LaneAssistConfig.Data cfg = LaneAssistConfig.get();
+        activeCartKind = (managedBh && cfg.cartsEnabled) ? detectCartKind(data) : CartPolicy.CartKind.NONE;
 
         drawJunctionMarkers(mc, horse, cfg, level);
         drawBridgeMarkers(mc, horse, cfg, level);
         checkBridgeNudgeFollowed(horse, level);
         tickTraverseSample(horse);
-        ensureServerGearCap(horse, cfg);
+        if (!vanillaMode) {
+            ensureServerGearCap(horse, cfg);
+        }
 
         if (toggled) {
             if (armed) {
-                log("DISARM horse={} phase={} gait={}", horseId, phase, data.bh_getGaitGear());
+                log("DISARM horse={} phase={} gait={} vanilla={}", horseId, phase, currentGait(data), vanillaMode);
                 disengage(horse, data, "toggle", true);
                 armed = false;
                 message(mc, "message.lane-assist-for-icys-better-horses.disarmed");
             } else {
                 armed = true;
                 message(mc, "message.lane-assist-for-icys-better-horses.armed");
-                log("ARM horse={}", horseId);
+                log("ARM horse={} vanilla={}", horseId, vanillaMode);
             }
         }
 
@@ -570,9 +639,9 @@ public final class LaneAssistController {
         }
 
         // Dangerous Mode off: gallop (top gear) is never allowed while lane
-        // assist is armed. Drop one gear and tell the rider once per attempt.
-        if (GaitPolicy.mustDropFromTopGear(armed, cfg.dangerousMode, data.bh_getGaitGear(),
-                BhGears.TOP_GEAR)) {
+        // assist is armed (Better Horses mode only).
+        if (!vanillaMode && data != null && GaitPolicy.mustDropFromTopGear(armed, cfg.dangerousMode,
+                data.bh_getGaitGear(), BhGears.TOP_GEAR)) {
             int before = data.bh_getGaitGear();
             int guard = 0;
             while (data.bh_getGaitGear() > GaitPolicy.maxAllowedGear(cfg.dangerousMode, BhGears.TOP_GEAR)
@@ -599,7 +668,8 @@ public final class LaneAssistController {
         // simply continues while they are open (typed keys are ignored above).
         boolean passiveScreen = isPassiveScreen(mc);
         boolean manuallyRiding = mc.gui.screen() == null && manualInputDown(mc);
-        if ((mc.gui.screen() != null && !passiveScreen) || data.bh_isFreeLook() || manuallyRiding) {
+        boolean freeLook = data != null && data.bh_isFreeLook();
+        if ((mc.gui.screen() != null && !passiveScreen) || freeLook || manuallyRiding) {
             if (manuallyRiding) {
                 boolean wasActive = engaged || phase != Phase.NONE;
                 boolean wasRiderControl = riderControl;
@@ -634,20 +704,22 @@ public final class LaneAssistController {
             return;
         }
 
-        if (cornerShiftDown > 0 && expectedGait >= 0 && data.bh_getGaitGear() != expectedGait) {
-            cornerShiftDown = 0;
-            expectedGait = -1;
-        }
-        if ((phase == Phase.APPROACH || phase == Phase.COMMITTED)
-                && approachGear >= 0 && data.bh_getGaitGear() != approachGear) {
-            if (phase == Phase.COMMITTED && activeScan != null) {
-                markResolved(activeScan.junction().at());
-            } else if (phase == Phase.APPROACH && approachJunction != null) {
-                markResolved(approachJunction);
+        if (!vanillaMode && data != null) {
+            if (cornerShiftDown > 0 && expectedGait >= 0 && data.bh_getGaitGear() != expectedGait) {
+                cornerShiftDown = 0;
+                expectedGait = -1;
             }
-            log("{} end reason=rider gear change gait={}", phase, data.bh_getGaitGear());
-            disengage(horse, data, "rider gear change", false);
-            return;
+            if ((phase == Phase.APPROACH || phase == Phase.COMMITTED)
+                    && approachGear >= 0 && data.bh_getGaitGear() != approachGear) {
+                if (phase == Phase.COMMITTED && activeScan != null) {
+                    markResolved(activeScan.junction().at());
+                } else if (phase == Phase.APPROACH && approachJunction != null) {
+                    markResolved(approachJunction);
+                }
+                log("{} end reason=rider gear change gait={}", phase, data.bh_getGaitGear());
+                disengage(horse, data, "rider gear change", false);
+                return;
+            }
         }
 
         BlockPos path = PathProbe.pathUnder(horse);
@@ -656,8 +728,8 @@ public final class LaneAssistController {
         } else if (graceTicks > 0) {
             graceTicks--;
         }
-        boolean cruise = data.bh_getGaitGear() > 0;
-        boolean ready = armed && (!cfg.requireCruise || cruise) && graceTicks > 0;
+        boolean cruise = vanillaMode || currentGait(data) > 0;
+        boolean ready = armed && (vanillaMode || !cfg.requireCruise || cruise) && graceTicks > 0;
         if (!ready) {
             boolean wasEngaged = engaged;
             disengage(horse, data, path == null ? "path lost" : "not cruising", true);
@@ -673,44 +745,54 @@ public final class LaneAssistController {
             return;
         }
         LanePath.PathView view = view(level);
-        List<LanePath.GridPos> chain = LanePath.trace(view, grid(start), horse.getYRot(),
-                traceOptions(cfg)).chain();
+        int effectiveScanLength = Math.max(cfg.scanLengthBlocks,
+                cfg.smartGallop ? cfg.gallopOpenBlocks + 2 : cfg.scanLengthBlocks);
+        LanePath.TraceOptions traceOpts = new LanePath.TraceOptions(effectiveScanLength, cfg.gapBridgeBlocks,
+                cfg.rampBudgetBlocks, cfg.maxStepUp, cfg.maxStepDown);
+        List<LanePath.GridPos> chain = LanePath.trace(view, grid(start), horse.getYRot(), traceOpts).chain();
         if (chain.size() < 2) {
             disengage(horse, data, "no chain", true);
             return;
         }
 
+        int approachDist = cfg.intersectionApproachBlocks + CartPolicy.extraApproachBlocks(activeCartKind);
+        double clearDist = cfg.intersectionClearBlocks + CartPolicy.extraClearBlocks(activeCartKind);
         if (phase == Phase.NONE && cfg.intersectionsEnabled) {
-            double resolveRadius = cfg.intersectionClearBlocks + 3.0D;
+            double resolveRadius = clearDist + 3.0D;
             if (hasResolved && horizontalDistance(horse.getX(), horse.getZ(), resolvedX, resolvedZ) >= resolveRadius) {
                 hasResolved = false;
             }
-            // Junction detection is the expensive part: evaluate four times a
-            // second instead of every tick. Approach distance leaves plenty of
-            // time to slow down at any gait.
             if (level.getGameTime() % 4L == 0L) {
                 IntersectionScanner.Options options = scannerOptions(cfg);
+                int gallopLook = Math.max(approachDist, cfg.smartGallop ? approachDist + 6 : approachDist);
                 IntersectionScanner.Scan scan = IntersectionScanner.scan(view, chain, horse.getYRot(),
-                        cfg.intersectionApproachBlocks, options);
+                        gallopLook, options);
+                lastJunctionAhead = false;
                 if (scan != null) {
                     lastSeenScan = scan;
-                }
-                boolean oldJunction = scan != null && hasResolved
-                        && horizontalDistance(scan.junction().at().centerX(), scan.junction().at().centerZ(),
-                        resolvedX, resolvedZ) < resolveRadius;
-                if (scan != null && !oldJunction) {
-                    scan = applyJunctionMemory(level, scan, chain, horse.getYRot());
-                    logScan(scan, horse);
-                    if (scan.ambiguous()) {
-                        startApproach(horse, data, scan);
-                    } else {
-                        beginCommit(horse, data, scan);
+                    double jDist = horizontalDistance(horse.getX(), horse.getZ(),
+                            scan.junction().at().centerX(), scan.junction().at().centerZ());
+                    boolean oldJunction = hasResolved
+                            && horizontalDistance(scan.junction().at().centerX(), scan.junction().at().centerZ(),
+                            resolvedX, resolvedZ) < resolveRadius;
+                    if (!oldJunction) {
+                        lastJunctionAhead = true;
+                        if (jDist <= approachDist) {
+                            lastApplyUsedNudge = false;
+                            scan = applyJunctionMemory(level, scan, chain, horse.getYRot());
+                            logScan(scan, horse);
+                            if (scan.ambiguous()) {
+                                startApproach(horse, data, scan);
+                            } else {
+                                beginCommit(horse, data, scan, cfg, lastApplyUsedNudge);
+                            }
+                        }
                     }
                 }
             }
         }
 
-        int gait = data.bh_getGaitGear();
+        int gait = vanillaMode ? 2 : currentGait(data);
         int lookahead = Math.max(2, cfg.lookaheadBlocks + Math.max(0, gait - 2));
         LanePath.Point target = phase == Phase.COMMITTED
                 ? committedTarget(view, chain, horse, activeScan, lookahead, cfg)
@@ -720,7 +802,9 @@ public final class LaneAssistController {
         float desired = targetDx * targetDx + targetDz * targetDz < 0.25D
                 ? horse.getYRot()
                 : LaneFollower.desiredYaw(horse.getX(), horse.getZ(), target.x(), target.z());
-        float maxStep = LaneFollower.maxTurnPerTick(gait);
+        float turnScale = CartPolicy.turnScale(activeCartKind,
+                cfg.cartTurnScaleBuggy, cfg.cartTurnScaleWagon, cfg.cartTurnScaleCoach);
+        float maxStep = LaneFollower.maxTurnPerTick(gait) * turnScale;
         boolean wasEngaged = engaged;
         steerYaw = LaneFollower.approachYaw(horse.getYRot(), desired, maxStep);
         hasSteerYaw = true;
@@ -737,15 +821,23 @@ public final class LaneAssistController {
             }
             clearYieldEntry();
             clearTraverse();
-            log("ENGAGE horse={} gait={} path={} chain={}", horseId, gait, start.toShortString(), chain.size());
+            log("ENGAGE horse={} gait={} vanilla={} cart={} path={} chain={}",
+                    horseId, gait, vanillaMode, activeCartKind, start.toShortString(), chain.size());
             lastMoveX = horse.getX();
             lastMoveZ = horse.getZ();
             stillTicks = 0;
         }
 
         float error = Math.abs(LaneFollower.wrapDegrees(desired - horse.getYRot()));
+        float bendAhead = cfg.preemptiveCorners
+                ? LanePath.maxBendAhead(chain, horse.getYRot(), Math.max(lookahead + 4, 8))
+                : 0.0F;
+        float cornerError = Math.max(error, bendAhead);
+        boolean openStraight = LanePath.isOpenStraight(chain, horse.getYRot(),
+                cfg.gallopOpenBlocks, cfg.gallopMaxBendAngle);
+
         if (phase == Phase.APPROACH) {
-            tickApproach(mc, horse, data, cfg, level, view, chain);
+            tickApproach(mc, horse, data, cfg, level, view, chain, approachDist);
             if (phase == Phase.MANUAL) {
                 return;
             }
@@ -755,20 +847,23 @@ public final class LaneAssistController {
             IntersectionScanner.Junction junction = activeScan.junction();
             double fromJunction = horizontalDistance(horse.getX(), horse.getZ(),
                     junction.at().centerX(), junction.at().centerZ());
-            if (fromJunction >= cfg.intersectionClearBlocks && walkTicks >= 10) {
+            if (fromJunction >= clearDist && walkTicks >= 10) {
                 log("COMMIT clear at={} ticks={} fromJunction={}", shortPos(junction.at()), walkTicks, fmt(fromJunction));
                 markResolved(junction.at());
-                shiftTo(horse, data, resumeGear);
-                log("COMMIT resume gear={}", data.bh_getGaitGear());
+                if (!vanillaMode && data != null) {
+                    shiftTo(horse, data, Math.min(resumeGear, maxAllowedGearNow(cfg)));
+                    log("COMMIT resume gear={}", data.bh_getGaitGear());
+                }
                 phase = Phase.NONE;
                 activeScan = null;
                 approachGear = -1;
                 resumeGear = -1;
                 walkTicks = 0;
-                gait = data.bh_getGaitGear();
+                gait = vanillaMode ? 2 : currentGait(data);
             }
-        } else if (phase == Phase.NONE) {
-            updateCornerGears(mc, horse, data, cfg, error);
+        } else if (phase == Phase.NONE && !vanillaMode && data != null) {
+            updateSmartGallopAndCartCap(mc, horse, data, cfg, openStraight, lastJunctionAhead);
+            updateCornerGears(mc, horse, data, cfg, cornerError);
         }
 
         double movedX = horse.getX() - lastMoveX;
@@ -799,17 +894,17 @@ public final class LaneAssistController {
         }
     }
 
-    private void enterManual(Minecraft mc, AbstractHorse horse, IHorseData data, IntersectionScanner.Scan scan) {
-        if (cornerShiftDown > 0) {
-            restoreCornerGears(horse);
-        }
-        if (phase == Phase.NONE || resumeGear < 0) {
-            resumeGear = data.bh_getGaitGear();
-        }
-        // Keep rolling at the lowest moving gear: the rider steers, lane assist
-        // lets go of the reins, and takes them back as soon as a lane is caught.
-        if (data.bh_getGaitGear() != WALK_GEAR) {
-            shiftTo(horse, data, WALK_GEAR);
+    private void enterManual(Minecraft mc, AbstractHorse horse, @Nullable IHorseData data, IntersectionScanner.Scan scan) {
+        if (!vanillaMode && data != null) {
+            if (cornerShiftDown > 0) {
+                restoreCornerGears(horse);
+            }
+            if (phase == Phase.NONE || resumeGear < 0) {
+                resumeGear = data.bh_getGaitGear();
+            }
+            if (data.bh_getGaitGear() != WALK_GEAR) {
+                shiftTo(horse, data, WALK_GEAR);
+            }
         }
         phase = Phase.MANUAL;
         manualJunction = scan.junction();
@@ -832,7 +927,7 @@ public final class LaneAssistController {
         expectedGait = -1;
         message(mc, "message.lane-assist-for-icys-better-horses.manual_mode");
         log("MANUAL begin at={} fromGear={} manualGear={} horse=({}, {}) dist={} reason={} arms={}",
-                shortPos(scan.junction().at()), resumeGear, data.bh_getGaitGear(),
+                shortPos(scan.junction().at()), resumeGear, currentGait(data),
                 fmt(horse.getX()), fmt(horse.getZ()),
                 fmt(horizontalDistance(horse.getX(), horse.getZ(),
                         scan.junction().at().centerX(), scan.junction().at().centerZ())),
@@ -845,75 +940,70 @@ public final class LaneAssistController {
      * junction while rescanning; once it is close, steering is handed to the
      * rider at walk.
      */
-    private void startApproach(AbstractHorse horse, IHorseData data, IntersectionScanner.Scan scan) {
-        if (cornerShiftDown > 0) {
-            restoreCornerGears(horse);
+    private void startApproach(AbstractHorse horse, @Nullable IHorseData data, IntersectionScanner.Scan scan) {
+        if (!vanillaMode && data != null) {
+            if (cornerShiftDown > 0) {
+                restoreCornerGears(horse);
+            }
+            resumeGear = data.bh_getGaitGear();
+            approachGear = WALK_GEAR;
+            shiftTo(horse, data, approachGear);
         }
-        resumeGear = data.bh_getGaitGear();
-        approachGear = WALK_GEAR;
-        shiftTo(horse, data, approachGear);
         phase = Phase.APPROACH;
         approachScan = scan;
         approachJunction = scan.junction().at();
         walkTicks = 0;
         log("APPROACH junction at={} fromGear={} slowGear={} horse=({}, {}) dist={} reason={} arms={}",
-                shortPos(scan.junction().at()), resumeGear, data.bh_getGaitGear(),
+                shortPos(scan.junction().at()), resumeGear, currentGait(data),
                 fmt(horse.getX()), fmt(horse.getZ()),
                 fmt(horizontalDistance(horse.getX(), horse.getZ(),
                         scan.junction().at().centerX(), scan.junction().at().centerZ())),
                 scan.reason(), armSummary(scan.arms()));
     }
 
-    private void beginCommit(AbstractHorse horse, IHorseData data, IntersectionScanner.Scan scan) {
-        if (cornerShiftDown > 0) {
-            restoreCornerGears(horse);
+    private void beginCommit(AbstractHorse horse, @Nullable IHorseData data, IntersectionScanner.Scan scan,
+                             LaneAssistConfig.Data cfg, boolean usedNudge) {
+        if (!vanillaMode && data != null) {
+            if (cornerShiftDown > 0) {
+                restoreCornerGears(horse);
+            }
+            resumeGear = data.bh_getGaitGear();
+            approachGear = GaitPolicy.commitGear(usedNudge, resumeGear, cfg.nudgeFollowedGear,
+                    WALK_GEAR, maxAllowedGearNow(cfg));
+            shiftTo(horse, data, approachGear);
         }
-        resumeGear = data.bh_getGaitGear();
-        approachGear = WALK_GEAR;
-        shiftTo(horse, data, approachGear);
         phase = Phase.COMMITTED;
         activeScan = scan;
         approachScan = null;
         approachJunction = null;
         walkTicks = 0;
-        log("COMMIT junction at={} chainIndex={} fromGear={} slowGear={} chosenYaw={} length={} reason={} arms={}",
+        log("COMMIT junction at={} chainIndex={} fromGear={} commitGear={} nudge={} chosenYaw={} length={} reason={} arms={}",
                 shortPos(scan.junction().at()), scan.junction().chainIndex(), resumeGear,
-                data.bh_getGaitGear(), fmt(scan.chosen().yaw()), scan.chosen().length(),
+                currentGait(data), usedNudge, fmt(scan.chosen().yaw()), scan.chosen().length(),
                 scan.reason(), armSummary(scan.arms()));
     }
 
-    private void tickApproach(Minecraft mc, AbstractHorse horse, IHorseData data,
+    private void tickApproach(Minecraft mc, AbstractHorse horse, @Nullable IHorseData data,
                               LaneAssistConfig.Data cfg, Level level, LanePath.PathView view,
-                              List<LanePath.GridPos> chain) {
+                              List<LanePath.GridPos> chain, int approachDist) {
         if (approachJunction == null) {
             phase = Phase.NONE;
             return;
         }
-        // Rescan as the horse walks closer: unloaded chunks may have loaded or
-        // the arm lengths may have become clearer. Every 12 ticks is plenty at
-        // walk speed and keeps the expensive junction plans off most ticks
-        // (rescanning every 4 ticks caused visible frame hitches on approach).
         if (level.getGameTime() % 12L == 0L) {
             IntersectionScanner.Scan scan = IntersectionScanner.scan(view, chain, horse.getYRot(),
-                    cfg.intersectionApproachBlocks, scannerOptions(cfg));
+                    approachDist, scannerOptions(cfg));
             if (scan != null) {
                 lastSeenScan = scan;
                 double moved = horizontalDistance(scan.junction().at().centerX(),
                         scan.junction().at().centerZ(), approachJunction.centerX(), approachJunction.centerZ());
                 if (moved <= 3.5D) {
+                    lastApplyUsedNudge = false;
                     scan = applyJunctionMemory(level, scan, chain, horse.getYRot());
                     if (!scan.ambiguous()) {
                         logScan(scan, horse);
                         log("APPROACH resolved while walking");
-                        phase = Phase.COMMITTED;
-                        activeScan = scan;
-                        approachScan = null;
-                        approachJunction = null;
-                        walkTicks = 0;
-                        log("COMMIT junction at={} chainIndex={} fromGear={} slowGear={} chosenYaw={} length={} reason={} arms={}",
-                                shortPos(scan.junction().at()), scan.junction().chainIndex(), resumeGear,
-                                data.bh_getGaitGear(), fmt(scan.chosen().yaw()), scan.chosen().length(),
-                                scan.reason(), armSummary(scan.arms()));
+                        beginCommit(horse, data, scan, cfg, lastApplyUsedNudge);
                         return;
                     }
                     approachScan = scan;
@@ -934,7 +1024,7 @@ public final class LaneAssistController {
      * clear of the junction and heading down a lane, lane assist snaps back on
      * and restores the remembered gear.
      */
-    private void tickManual(Minecraft mc, AbstractHorse horse, IHorseData data,
+    private void tickManual(Minecraft mc, AbstractHorse horse, @Nullable IHorseData data,
                             LaneAssistConfig.Data cfg, Level level) {
         if (manualJunction == null) {
             phase = Phase.NONE;
@@ -943,24 +1033,17 @@ public final class LaneAssistController {
         if (mc.gui.screen() != null && !isPassiveScreen(mc)) {
             return;
         }
-        // Manual mode is deliberate walk-gear steering, not a rider keypress:
-        // a held movement key must not jump the gait gear (that ends manual
-        // mode via the gait check below - and reads as full speed because
-        // BH treats W as gear-0 pass-through while the badge says "Capped").
-        // BH reports the selected gear through bh_getGaitGear() even while W/S
-        // is held, so this guard keeps the stored gait at walk during manual.
-        if (manualInputDown(mc) && data.bh_getGaitGear() <= 0) {
-            shiftTo(horse, data, WALK_GEAR);
-        }
-        int gait = data.bh_getGaitGear();
-        if (gait > WALK_GEAR) {
-            // Gear 0 is Better Horses' pass-through (holding W/S, shifting down,
-            // or closing a screen) and stays part of manual control. Picking a
-            // real gait above walk is the rider taking over: leave it to them.
-            log("MANUAL end reason=rider gear gait={}", gait);
-            markResolved(manualJunction.at());
-            disengage(horse, data, "rider gear in manual", false);
-            return;
+        if (!vanillaMode && data != null) {
+            if (manualInputDown(mc) && data.bh_getGaitGear() <= 0) {
+                shiftTo(horse, data, WALK_GEAR);
+            }
+            int gait = data.bh_getGaitGear();
+            if (gait > WALK_GEAR) {
+                log("MANUAL end reason=rider gear gait={}", gait);
+                markResolved(manualJunction.at());
+                disengage(horse, data, "rider gear in manual", false);
+                return;
+            }
         }
 
         LanePath.GridPos at = manualJunction.at();
@@ -969,16 +1052,17 @@ public final class LaneAssistController {
         double distance = horizontalDistance(horse.getX(), horse.getZ(), junctionX, junctionZ);
         double towardJunction = ManualPathPolicy.forwardDot(horse.getYRot(), horse.getX(), horse.getZ(),
                 junctionX, junctionZ);
+        double clearDist = cfg.intersectionClearBlocks + CartPolicy.extraClearBlocks(activeCartKind);
 
         boolean detected = false;
         int chainCells = 0;
-        if (distance >= cfg.intersectionClearBlocks) {
+        if (distance >= clearDist) {
             BlockPos start = PathProbe.pathUnder(horse);
             if (start != null) {
                 LanePath.PathView view = view(level);
                 chainCells = LanePath.trace(view, grid(start), horse.getYRot(), traceOptions(cfg)).chain().size();
                 detected = ManualPathPolicy.usable(chainCells, cfg.manualPathMinBlocks, distance,
-                        towardJunction, cfg.intersectionClearBlocks);
+                        towardJunction, clearDist);
             }
         }
 
@@ -992,7 +1076,9 @@ public final class LaneAssistController {
             }
             message(mc, "message.lane-assist-for-icys-better-horses.path_detected");
             markResolved(at);
-            shiftTo(horse, data, gear);
+            if (!vanillaMode && data != null) {
+                shiftTo(horse, data, Math.min(gear, maxAllowedGearNow(cfg)));
+            }
             phase = Phase.NONE;
             manualJunction = null;
             resumeGear = -1;
@@ -1081,23 +1167,99 @@ public final class LaneAssistController {
         }
     }
 
-    private void disengage(AbstractHorse horse, IHorseData data, String reason, boolean restoreGear) {
+    private static int currentGait(@Nullable IHorseData data) {
+        return data == null ? 0 : data.bh_getGaitGear();
+    }
+
+    private CartPolicy.CartKind detectCartKind(@Nullable IHorseData data) {
+        if (data == null) {
+            return CartPolicy.CartKind.NONE;
+        }
+        try {
+            boolean hasCart = data.bh_hasCartGear();
+            if (!hasCart) {
+                return CartPolicy.CartKind.NONE;
+            }
+            Object type = data.bh_getCartType();
+            String typeName = type instanceof Enum<?> e ? e.name() : null;
+            return CartPolicy.fromTypeName(true, typeName);
+        } catch (RuntimeException | LinkageError ignored) {
+            return CartPolicy.CartKind.NONE;
+        }
+    }
+
+    private int maxAllowedGearNow(LaneAssistConfig.Data cfg) {
+        int baseMax = GaitPolicy.maxAllowedGear(cfg.dangerousMode, BhGears.TOP_GEAR);
+        if (!cfg.cartsEnabled || activeCartKind == CartPolicy.CartKind.NONE) {
+            return baseMax;
+        }
+        int cartMax = CartPolicy.maxGear(activeCartKind, cfg.cartBuggyMaxGear,
+                cfg.cartWagonMaxGear, cfg.cartCoachMaxGear, BhGears.TOP_GEAR);
+        return Math.min(baseMax, cartMax);
+    }
+
+    private void updateSmartGallopAndCartCap(Minecraft mc, AbstractHorse horse, IHorseData data,
+                                             LaneAssistConfig.Data cfg, boolean openStraight,
+                                             boolean junctionAhead) {
+        int gait = data.bh_getGaitGear();
+        int maxGear = maxAllowedGearNow(cfg);
+        if (gait > maxGear) {
+            shiftTo(horse, data, maxGear);
+            smartGallopHeldBack = false;
+            log("CART cap gear={} cart={}", maxGear, activeCartKind);
+            gaitMessage(mc, data.bh_getGaitGear());
+            return;
+        }
+        boolean canGallop = cfg.dangerousMode && maxGear >= BhGears.TOP_GEAR;
+        if (!canGallop || !cfg.smartGallop) {
+            smartGallopHeldBack = false;
+            return;
+        }
+        if (GaitPolicy.shouldHoldBackGallop(cfg.smartGallop, openStraight, junctionAhead)) {
+            if (gait >= BhGears.TOP_GEAR) {
+                shiftTo(horse, data, Math.max(WALK_GEAR, BhGears.TOP_GEAR - 1));
+                smartGallopHeldBack = true;
+                log("SMART_GALLOP held back (open={} junction={})", openStraight, junctionAhead);
+                gaitMessage(mc, data.bh_getGaitGear());
+            }
+        } else if (smartGallopHeldBack && straightTicks >= cfg.cornerRestoreTicks && shiftCooldown == 0) {
+            smartGallopHeldBack = false;
+            shiftTo(horse, data, BhGears.TOP_GEAR);
+            shiftCooldown = cfg.cornerShiftCooldownTicks;
+            log("SMART_GALLOP restored on open straight");
+            gaitMessage(mc, data.bh_getGaitGear());
+        }
+    }
+
+    private void disengage(AbstractHorse horse, @Nullable IHorseData data, String reason, boolean restoreGear) {
         Phase before = phase;
         if (engaged || before != Phase.NONE) {
-            log("RELEASE reason={} phase={} gait={}", reason, before, data.bh_getGaitGear());
+            log("RELEASE reason={} phase={} gait={}", reason, before, currentGait(data));
         }
-        if (before == Phase.COMMITTED || before == Phase.APPROACH || before == Phase.MANUAL) {
-            if (restoreGear && resumeGear >= 0) {
-                shiftTo(horse, data, resumeGear);
+        if (!vanillaMode && data != null) {
+            if (before == Phase.COMMITTED || before == Phase.APPROACH || before == Phase.MANUAL) {
+                if (restoreGear && resumeGear >= 0) {
+                    shiftTo(horse, data, resumeGear);
+                }
+                activeScan = null;
+                approachScan = null;
+                approachJunction = null;
+                approachGear = -1;
+                walkTicks = 0;
+            } else if (restoreGear && engaged && (cornerShiftDown > 0 || smartGallopHeldBack)) {
+                restoreCornerGears(horse);
+                if (smartGallopHeldBack && LaneAssistConfig.get().dangerousMode) {
+                    shiftTo(horse, data, Math.min(BhGears.TOP_GEAR, maxAllowedGearNow(LaneAssistConfig.get())));
+                }
             }
+        } else {
             activeScan = null;
             approachScan = null;
             approachJunction = null;
             approachGear = -1;
             walkTicks = 0;
-        } else if (restoreGear && engaged && cornerShiftDown > 0) {
-            restoreCornerGears(horse);
         }
+        smartGallopHeldBack = false;
         phase = Phase.NONE;
         manualJunction = null;
         suppressLockedMessage = false;
@@ -1112,8 +1274,6 @@ public final class LaneAssistController {
         resumeGear = -1;
         clearManualEntry();
         clearTraverse();
-        // yieldEntry intentionally survives disengage: re-engagement after a
-        // W/A/S/D yield is what completes that junction learn.
     }
 
     private void reset() {
@@ -1145,6 +1305,12 @@ public final class LaneAssistController {
         suppressLockedMessage = false;
         riderControl = false;
         freecamInputDriven = false;
+        vanillaInputDriven = false;
+        vanillaMode = false;
+        activeCartKind = CartPolicy.CartKind.NONE;
+        smartGallopHeldBack = false;
+        lastJunctionAhead = false;
+        lastApplyUsedNudge = false;
         nudgeNotice = null;
         activeBridgeNudgeKey = null;
         lastSeenScan = null;
@@ -1615,6 +1781,7 @@ public final class LaneAssistController {
                     ? IntersectionScanner.preferHeading(scan, preferredYaw, "nudge heading")
                     : IntersectionScanner.preferStraight(scan, travelYaw);
             if (result.chosen() != null) {
+                lastApplyUsedNudge = true;
                 showNudgeFollowed("hud.lane-assist-for-icys-better-horses.nudge_junction_detail",
                         directionWordCapitalized(travelYaw, result.chosen().yaw()),
                         at.x() + ", " + at.z());
@@ -1625,6 +1792,7 @@ public final class LaneAssistController {
         if (legacyYaw != null) {
             IntersectionScanner.Scan result = IntersectionScanner.preferHeading(scan, legacyYaw, "remembered heading");
             if (result.chosen() != null) {
+                lastApplyUsedNudge = true;
                 showNudgeFollowed("hud.lane-assist-for-icys-better-horses.nudge_junction_detail",
                         directionWordCapitalized(travelYaw, result.chosen().yaw()),
                         at.x() + ", " + at.z());

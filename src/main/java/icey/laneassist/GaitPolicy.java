@@ -62,6 +62,37 @@ public final class GaitPolicy {
         return !autoWalkEnabled && riding && hasHorse && !forward && !backward;
     }
 
+    /**
+     * Target gear when committing through a junction.
+     *
+     * <p>Unmemorised auto-picked junctions slow down to {@code walkGear}.
+     * Saved/learnt nudges use {@code nudgeTargetGear} (default trot; {@code 0}
+     * keeps the rider's current gear), never speeding up past
+     * {@code resumeGear} or {@code maxGear}.</p>
+     */
+    public static int commitGear(boolean usedNudge, int resumeGear, int nudgeTargetGear,
+                                 int walkGear, int maxGear) {
+        int safeResume = Math.max(0, resumeGear);
+        int safeMax = Math.max(0, maxGear);
+        if (!usedNudge) {
+            return Math.min(safeResume, Math.min(Math.max(1, walkGear), safeMax));
+        }
+        if (nudgeTargetGear <= 0) {
+            return Math.min(safeResume, safeMax);
+        }
+        return Math.min(safeResume, Math.min(nudgeTargetGear, safeMax));
+    }
+
+    /**
+     * Whether gallop (top gear) should be held back to one gear below top
+     * because smart gallop is on and the stretch ahead is not open and straight
+     * (or a junction is ahead).
+     */
+    public static boolean shouldHoldBackGallop(boolean smartGallop, boolean openStraightAhead,
+                                               boolean junctionAhead) {
+        return smartGallop && (!openStraightAhead || junctionAhead);
+    }
+
     /** Lower-case gait name for the HUD badge and action-bar messages. */
     public static String gaitName(int gear) {
         return switch (gear) {

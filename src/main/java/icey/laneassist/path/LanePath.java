@@ -205,4 +205,54 @@ public final class LanePath {
         return new Point(point.centerX() + perpX * centerOffset,
                 point.centerZ() + perpZ * centerOffset);
     }
+
+    /**
+     * Maximum absolute yaw deviation (degrees) along the next {@code lookahead}
+     * segments relative to {@code currentYaw}. Used for pre-emptive corner
+     * braking so the horse slows before entering a bend instead of after.
+     */
+    public static float maxBendAhead(List<GridPos> chain, float currentYaw, int lookahead) {
+        if (chain.size() < 3 || lookahead <= 0) {
+            return 0.0F;
+        }
+        int end = Math.min(chain.size() - 1, lookahead);
+        float maxBend = 0.0F;
+        for (int i = 0; i < end; i++) {
+            GridPos a = chain.get(i);
+            GridPos b = chain.get(i + 1);
+            double dx = b.x() - a.x();
+            double dz = b.z() - a.z();
+            if (dx * dx + dz * dz < 1.0E-6D) {
+                continue;
+            }
+            float segYaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
+            float diff = Math.abs(LaneFollower.wrapDegrees(segYaw - currentYaw));
+            if (diff > maxBend) {
+                maxBend = diff;
+            }
+        }
+        return maxBend;
+    }
+
+    /**
+     * Whether the traced chain forms a smooth, continuous, gap-free straight
+     * stretch long enough to safely allow gallop (max speed).
+     */
+    public static boolean isOpenStraight(List<GridPos> chain, float currentYaw,
+                                         int requiredBlocks, double maxBendDeg) {
+        int needed = Math.max(2, requiredBlocks);
+        if (chain.size() < needed) {
+            return false;
+        }
+        // Reject stretches containing a jumped gap (large step between cells).
+        for (int i = 0; i < needed - 1; i++) {
+            GridPos a = chain.get(i);
+            GridPos b = chain.get(i + 1);
+            double stepDist = Math.hypot(b.x() - a.x(), b.z() - a.z());
+            if (stepDist > 1.8D) {
+                return false;
+            }
+        }
+        return maxBendAhead(chain, currentYaw, needed - 1) <= maxBendDeg;
+    }
 }

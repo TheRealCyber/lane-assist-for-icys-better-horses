@@ -62,6 +62,28 @@ class GaitPolicyTest {
     }
 
     @Test
+    void commitGearUsesTrotForNudgesAndWalkOtherwiseWithoutSpeedingUp() {
+        // Auto-picked junction always drops to walk.
+        assertEquals(1, GaitPolicy.commitGear(false, 3, 2, 1, 4));
+        assertEquals(1, GaitPolicy.commitGear(false, 4, 2, 1, 4));
+        // Saved nudge uses target gear (trot=2), never exceeding resumeGear or maxGear.
+        assertEquals(2, GaitPolicy.commitGear(true, 4, 2, 1, 4));
+        assertEquals(2, GaitPolicy.commitGear(true, 3, 2, 1, 4));
+        assertEquals(1, GaitPolicy.commitGear(true, 1, 2, 1, 4));
+        // Keep (0) preserves resume gear up to maxGear.
+        assertEquals(3, GaitPolicy.commitGear(true, 3, 0, 1, 4));
+        assertEquals(2, GaitPolicy.commitGear(true, 4, 0, 1, 2));
+    }
+
+    @Test
+    void smartGallopHoldsBackWhenNotOpenOrNearJunction() {
+        assertFalse(GaitPolicy.shouldHoldBackGallop(false, false, true));
+        assertFalse(GaitPolicy.shouldHoldBackGallop(true, true, false));
+        assertTrue(GaitPolicy.shouldHoldBackGallop(true, false, false));
+        assertTrue(GaitPolicy.shouldHoldBackGallop(true, true, true));
+    }
+
+    @Test
     void gaitNamesMatchBetterHorsesTranslationKeys() {
         assertEquals("walk", GaitPolicy.gaitName(1));
         assertEquals("trot", GaitPolicy.gaitName(2));

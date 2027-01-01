@@ -16,10 +16,12 @@ Jar *filenames* omit "for" (`archives_base_name`); the mod id and everything ins
 | **2.5.1** | Compile/test target for 1.0.0 (Modrinth ids `BfOHGMmM` for 26.3, `Ap2oTFim` for 26.4) |
 | **2.1.8** | Supported: `fabric.mod.json` declares `>=2.1.8`, and the APIs this add-on uses (`BhGears`, `IHorseData.bh_getGaitGear/bh_isFreeLook`, `BhHorseKind.managed`, `HorseGearController.shift`, `BhHorseSteering.riddenRotation`, `BhEquineGait.advanceFor`) are unchanged between 2.1.8 and 2.5.1 (verified by bytecode diff) |
 
-Mixin surfaces used: `BhHorseSteering.riddenRotation` (Better Horses, steering), `AbstractHorse.getRiddenSpeed`
+Mixin surfaces used: `BhHorseSteering.riddenRotation` (Better Horses, steering), `AbstractHorse.getRiddenRotation`
+(vanilla, vanilla-server/unmanaged steering fallback), `AbstractHorse.getRiddenSpeed`
 (vanilla, manual speed cap), `BhEquineGait.advanceFor` (Better Horses, gait animation),
-`HorseGearController.tick` (Better Horses, auto-walk suppression), `LocalPlayer.aiStep` (vanilla, freecam
-drive) and `ClientInput` (vanilla, freecam drive fields). All injected mixins use `require = 0`, so a future
+`HorseGearController.tick` (Better Horses, auto-walk suppression & freecam camera guard),
+`KeyboardInput.tick` (vanilla, freecam camera isolation), `LocalPlayer.aiStep` (vanilla, freecam
+& vanilla-server drive) and `ClientInput` (vanilla, synthetic forward drive fields). All injected mixins use `require = 0`, so a future
 rename degrades one feature instead of crashing.
 
 ## Building the 26.4 variant

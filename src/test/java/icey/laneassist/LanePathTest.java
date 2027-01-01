@@ -219,4 +219,29 @@ class LanePathTest {
         assertTrue(chain.contains(new LanePath.GridPos(3, 1, 1)));
     }
 
+    @Test
+    void openStraightAcceptsLongStraightAndRejectsCurvesGapsOrShortChains() {
+        List<LanePath.GridPos> straight = new java.util.ArrayList<>();
+        for (int z = 0; z < 16; z++) {
+            straight.add(new LanePath.GridPos(0, 64, z));
+        }
+        assertTrue(LanePath.isOpenStraight(straight, 0.0F, 14, 12.0D));
+        assertEquals(0.0F, LanePath.maxBendAhead(straight, 0.0F, 12), 0.01F);
+
+        assertFalse(LanePath.isOpenStraight(straight.subList(0, 8), 0.0F, 14, 12.0D));
+
+        List<LanePath.GridPos> curved = new java.util.ArrayList<>(straight.subList(0, 10));
+        for (int x = 1; x <= 6; x++) {
+            curved.add(new LanePath.GridPos(x, 64, 9));
+        }
+        assertFalse(LanePath.isOpenStraight(curved, 0.0F, 14, 12.0D));
+        assertTrue(LanePath.maxBendAhead(curved, 0.0F, 14) > 80.0F);
+
+        List<LanePath.GridPos> gapped = new java.util.ArrayList<>(straight.subList(0, 6));
+        for (int z = 9; z < 19; z++) {
+            gapped.add(new LanePath.GridPos(0, 64, z));
+        }
+        assertFalse(LanePath.isOpenStraight(gapped, 0.0F, 14, 12.0D));
+    }
+
 }

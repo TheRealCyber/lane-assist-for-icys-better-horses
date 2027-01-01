@@ -32,7 +32,7 @@
 Then, in a creative world:
 
 1. `/give @s minecraft:dirt_path 64` and lay a road with a few corners.
-2. Spawn/tame a horse, ride it, press `V` to gear up, then `L`.
+2. Spawn/tame a horse, ride it, press `V` to gear up, then `K`.
 3. Set `debugParticles: true` in `config/lane-assist-for-icys-better-horses.json` to see the traced lane.
 
 ## Where things live

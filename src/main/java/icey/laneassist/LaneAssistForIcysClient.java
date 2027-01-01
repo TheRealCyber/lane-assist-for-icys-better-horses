@@ -12,6 +12,7 @@ public final class LaneAssistForIcysClient implements ClientModInitializer {
     public static KeyMapping LANE_KEY;
     public static KeyMapping MEMORY_KEY;
     public static KeyMapping AUTOWALK_KEY;
+    public static KeyMapping OPEN_CONFIG_KEY;
 
     @Override
     public void onInitializeClient() {
@@ -34,6 +35,12 @@ public final class LaneAssistForIcysClient implements ClientModInitializer {
                 "key.lane-assist-for-icys-better-horses.auto_walk",
                 InputConstants.Type.KEYBOARD,
                 InputConstants.KEY_Y,
+                category));
+
+        OPEN_CONFIG_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.lane-assist-for-icys-better-horses.open_config",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_O,
                 category));
 
         LaneAssistHud.register();
