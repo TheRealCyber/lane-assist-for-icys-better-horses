@@ -21,9 +21,10 @@
     button on every row, and a new **Carts** tab.
   - Renamed the **Done** button to **Save & Done**.
 - **New `Open Settings` keybind (`O`):** Opens the settings screen directly in-game, with or without Mod Menu.
-- **Separate Nudge HUD settings & HUD offsets:** Toggle the left-side `Nudge Learnt` / `Nudge Followed` badge
-  independently from the right-side status badge, adjust how long it stays visible (`2`–`10s`), and fine-tune
-  horizontal/vertical HUD offsets for custom hotbar mods.
+- **Separate Nudge HUD settings, offsets & mode badges:** Toggle the left-side `Nudge Learnt` /
+  `Nudge Followed` badge independently from the right-side status badge, adjust how long it stays visible
+  (`2`–`10s`), fine-tune horizontal/vertical HUD offsets for custom hotbar mods, and see active mode labels
+  (`Vanilla`, `Cart`, `Wagon`, `Coach`, `Freecam`) on the status badge.
 
 ## 1.2.1
 
