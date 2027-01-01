@@ -83,6 +83,12 @@ public final class LaneAssistController {
     private boolean hasResolved;
     private boolean suppressLockedMessage;
 
+    // Nudge HUD notice (left side of hotbar, auto-expires).
+    public record NudgeNotice(boolean learnt, String detailKey, Object[] detailArgs, long expiresAtMs) {}
+    private static final long NUDGE_NOTICE_DURATION_MS = 4500L;
+    private NudgeNotice nudgeNotice;
+    private String activeBridgeNudgeKey;
+
     // Rider manual control and diagnostics.
     private boolean riderControl;
     private boolean freecamInputDriven;
@@ -136,6 +142,82 @@ public final class LaneAssistController {
         return engaged && phase != Phase.MANUAL && hasSteerYaw;
     }
 
+    /** True while lane assist is synthetically driving the horse under a detached freecam. */
+    public boolean isFreecamDriving() {
+        return freecamInputDriven;
+    }
+
+    /** Active left-side nudge notification, or {@code null} once expired. */
+    public @Nullable NudgeNotice activeNudgeNotice() {
+        NudgeNotice current = nudgeNotice;
+        if (current == null) {
+            return null;
+        }
+        if (System.currentTimeMillis() >= current.expiresAtMs()) {
+            nudgeNotice = null;
+            return null;
+        }
+        return current;
+    }
+
+    private void showNudgeLearnt(String detailKey, Object... args) {
+        nudgeNotice = new NudgeNotice(true, detailKey, args,
+                System.currentTimeMillis() + NUDGE_NOTICE_DURATION_MS);
+    }
+
+    private void showNudgeFollowed(String detailKey, Object... args) {
+        nudgeNotice = new NudgeNotice(false, detailKey, args,
+                System.currentTimeMillis() + NUDGE_NOTICE_DURATION_MS);
+    }
+
+    /**
+     * Trigger a one-shot "Nudge Followed" HUD notice when riding across a
+     * learned bridge polyline while lane assist is engaged.
+     */
+    private void checkBridgeNudgeFollowed(AbstractHorse horse, Level level) {
+        if (!engaged || phase == Phase.MANUAL) {
+            return;
+        }
+        if (level.getGameTime() % 10L != 0L) {
+            return;
+        }
+        String dimension = dimensionId(level);
+        String matchedKey = null;
+        LaneAssistConfig.Nudge matched = null;
+        double hx = horse.getX();
+        double hy = horse.getY();
+        double hz = horse.getZ();
+        for (LaneAssistConfig.Nudge nudge : LaneAssistConfig.nudges()) {
+            if (nudge == null || !nudge.enabled || !LaneAssistConfig.NUDGE_BRIDGE.equals(nudge.kind)
+                    || !dimension.equals(nudge.dimension)) {
+                continue;
+            }
+            for (int[] cell : LaneAssistConfig.parsePoints(nudge.points)) {
+                if (Math.abs(cell[1] - hy) <= 2.5D
+                        && horizontalDistance(hx, hz, cell[0] + 0.5D, cell[2] + 0.5D) <= 2.5D) {
+                    matchedKey = dimension + ":" + nudge.x + "," + nudge.z + "->" + nudge.x2 + "," + nudge.z2;
+                    matched = nudge;
+                    break;
+                }
+            }
+            if (matched != null) {
+                break;
+            }
+        }
+        if (matched == null) {
+            activeBridgeNudgeKey = null;
+            return;
+        }
+        if (!matchedKey.equals(activeBridgeNudgeKey)) {
+            activeBridgeNudgeKey = matchedKey;
+            int[] ends = LaneAssistConfig.bridgeEnds(matched.points);
+            String from = ends == null ? (matched.x + ", " + matched.z) : (ends[0] + ", " + ends[1]);
+            String to = ends == null ? (matched.x2 + ", " + matched.z2) : (ends[2] + ", " + ends[3]);
+            showNudgeFollowed("hud.lane-assist-for-icys-better-horses.nudge_bridge_detail", from, to);
+            log("NUDGE follow bridge {} -> {}", from, to);
+        }
+    }
+
     /**
      * Whether a freecam-style mod has detached the camera and is using the
      * movement keys itself. Raw W/A/S/D presses then belong to the camera, not
@@ -182,6 +264,9 @@ public final class LaneAssistController {
                 phase == Phase.MANUAL, selectedGear((AbstractHorse) vehicle));
         if (drive || freecamInputDriven) {
             input.laneAssist$setForward(drive);
+        }
+        if (drive) {
+            ensureServerGearCap((AbstractHorse) vehicle, LaneAssistConfig.get(), true);
         }
         if (drive != freecamInputDriven) {
             log("FREECAM drive={} managed={} phase={}", drive, managed, phase);
@@ -325,11 +410,16 @@ public final class LaneAssistController {
      * capped locally). Manual junction mode caps to walk the same way.
      */
     private void ensureServerGearCap(AbstractHorse horse, LaneAssistConfig.Data cfg) {
+        ensureServerGearCap(horse, cfg, false);
+    }
+
+    private void ensureServerGearCap(AbstractHorse horse, LaneAssistConfig.Data cfg, boolean freecamDriving) {
         int capGear = phase == Phase.MANUAL ? WALK_GEAR : selectedGear(horse);
         boolean keyDown = manualKeyDown(horse);
+        boolean driving = keyDown || freecamDriving || freecamInputDriven;
         // Halt (selected gear 0) is deliberately uncapped: plain manual riding
         // at full speed. Only a selected gear engages the cap.
-        if (!GaitPolicy.capApplies(cfg.capManualSpeedToGear, capGear) || !keyDown) {
+        if (!GaitPolicy.capApplies(cfg.capManualSpeedToGear, capGear) || !driving) {
             clearManualCapModifierIfInactive(horse, GaitPolicy.capApplies(cfg.capManualSpeedToGear, capGear) ? capGear : 0, keyDown);
             return;
         }
@@ -458,6 +548,7 @@ public final class LaneAssistController {
 
         drawJunctionMarkers(mc, horse, cfg, level);
         drawBridgeMarkers(mc, horse, cfg, level);
+        checkBridgeNudgeFollowed(horse, level);
         tickTraverseSample(horse);
         ensureServerGearCap(horse, cfg);
 
@@ -1054,6 +1145,8 @@ public final class LaneAssistController {
         suppressLockedMessage = false;
         riderControl = false;
         freecamInputDriven = false;
+        nudgeNotice = null;
+        activeBridgeNudgeKey = null;
         lastSeenScan = null;
         clearManualEntry();
         clearYieldEntry();
@@ -1408,8 +1501,7 @@ public final class LaneAssistController {
                 LaneAssistConfig.formatPoints(points), start.x(), start.z(), end.x(), end.z());
         log("BRIDGE learn start={} end={} cells={} changed={}", shortPos(start), shortPos(end), points.size(), changed);
         if (changed) {
-            message(Minecraft.getInstance(),
-                    "message.lane-assist-for-icys-better-horses.nudge_bridge_learned",
+            showNudgeLearnt("hud.lane-assist-for-icys-better-horses.nudge_bridge_detail",
                     start.x() + ", " + start.z(), end.x() + ", " + end.z());
         }
     }
@@ -1429,8 +1521,8 @@ public final class LaneAssistController {
         log("NUDGE learn junction={} entryYaw={} exitYaw={} preferred={} changed={}",
                 shortPos(junction), fmt(entryYaw), fmt(exitYaw), preferred, changed);
         if (changed) {
-            message(mc, "message.lane-assist-for-icys-better-horses.nudge_junction_learned",
-                    directionWord(entryYaw, exitYaw), junction.x() + ", " + junction.z());
+            showNudgeLearnt("hud.lane-assist-for-icys-better-horses.nudge_junction_detail",
+                    directionWordCapitalized(entryYaw, exitYaw), junction.x() + ", " + junction.z());
         }
     }
 
@@ -1453,8 +1545,8 @@ public final class LaneAssistController {
                 shortPos(yieldEntryJunction), fmt(yieldEntryYaw), fmt(exitYaw), preferred, changed,
                 reacquired.toShortString());
         if (changed) {
-            message(mc, "message.lane-assist-for-icys-better-horses.nudge_junction_learned",
-                    directionWord(yieldEntryYaw, exitYaw),
+            showNudgeLearnt("hud.lane-assist-for-icys-better-horses.nudge_junction_detail",
+                    directionWordCapitalized(yieldEntryYaw, exitYaw),
                     yieldEntryJunction.x() + ", " + yieldEntryJunction.z());
         }
     }
@@ -1495,6 +1587,11 @@ public final class LaneAssistController {
         return turn > 0 ? "right" : "left";
     }
 
+    private static String directionWordCapitalized(float entryYaw, float exitYaw) {
+        String word = directionWord(entryYaw, exitYaw);
+        return Character.toUpperCase(word.charAt(0)) + word.substring(1);
+    }
+
     private static String dimensionId(Level level) {
         return level.dimension().identifier().toString();
     }
@@ -1504,8 +1601,8 @@ public final class LaneAssistController {
      * preferred heading wins outright; a straight entry takes the arm closest
      * to the incoming travel direction.
      */
-    private static IntersectionScanner.Scan applyJunctionMemory(Level level, IntersectionScanner.Scan scan,
-                                                                List<LanePath.GridPos> chain, float horseYaw) {
+    private IntersectionScanner.Scan applyJunctionMemory(Level level, IntersectionScanner.Scan scan,
+                                                         List<LanePath.GridPos> chain, float horseYaw) {
         if (scan == null) {
             return null;
         }
@@ -1514,14 +1611,25 @@ public final class LaneAssistController {
         float travelYaw = incomingYaw(chain, scan.junction().chainIndex(), horseYaw);
         if (LaneAssistConfig.hasJunctionNudge(dimension, at.x(), at.y(), at.z())) {
             Float preferredYaw = LaneAssistConfig.preferredYawForEntry(dimension, at.x(), at.y(), at.z(), travelYaw);
-            if (preferredYaw != null) {
-                return IntersectionScanner.preferHeading(scan, preferredYaw, "nudge heading");
+            IntersectionScanner.Scan result = preferredYaw != null
+                    ? IntersectionScanner.preferHeading(scan, preferredYaw, "nudge heading")
+                    : IntersectionScanner.preferStraight(scan, travelYaw);
+            if (result.chosen() != null) {
+                showNudgeFollowed("hud.lane-assist-for-icys-better-horses.nudge_junction_detail",
+                        directionWordCapitalized(travelYaw, result.chosen().yaw()),
+                        at.x() + ", " + at.z());
             }
-            return IntersectionScanner.preferStraight(scan, travelYaw);
+            return result;
         }
         Float legacyYaw = LaneAssistConfig.preferredYawFor(dimension, at.x(), at.y(), at.z());
         if (legacyYaw != null) {
-            return IntersectionScanner.preferHeading(scan, legacyYaw, "remembered heading");
+            IntersectionScanner.Scan result = IntersectionScanner.preferHeading(scan, legacyYaw, "remembered heading");
+            if (result.chosen() != null) {
+                showNudgeFollowed("hud.lane-assist-for-icys-better-horses.nudge_junction_detail",
+                        directionWordCapitalized(travelYaw, result.chosen().yaw()),
+                        at.x() + ", " + at.z());
+            }
+            return result;
         }
         return scan;
     }

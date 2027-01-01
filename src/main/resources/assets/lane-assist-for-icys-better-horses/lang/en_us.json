@@ -24,12 +24,18 @@
 
 	"hud.lane-assist-for-icys-better-horses.armed": "Armed",
 	"hud.lane-assist-for-icys-better-horses.active": "Active",
+	"hud.lane-assist-for-icys-better-horses.active_freecam": "Active · Freecam",
 	"hud.lane-assist-for-icys-better-horses.gallop": "Gallop",
 	"hud.lane-assist-for-icys-better-horses.manual": "Manual",
+	"hud.lane-assist-for-icys-better-horses.manual_freecam": "Manual · Freecam",
 	"hud.lane-assist-for-icys-better-horses.capped": "Capped",
 	"hud.lane-assist-for-icys-better-horses.capped_gear": "Capped - %s",
 	"hud.lane-assist-for-icys-better-horses.gallop_blocked": "Gallop capped",
 	"hud.lane-assist-for-icys-better-horses.off": "Auto steering off",
+	"hud.lane-assist-for-icys-better-horses.nudge_learnt": "Nudge Learnt",
+	"hud.lane-assist-for-icys-better-horses.nudge_followed": "Nudge Followed",
+	"hud.lane-assist-for-icys-better-horses.nudge_junction_detail": "%s at %s",
+	"hud.lane-assist-for-icys-better-horses.nudge_bridge_detail": "Bridge %s -> %s",
 
 	"config.lane-assist-for-icys-better-horses.title": "Lane Assist for Icy's Better Horses Settings",
 	"config.lane-assist-for-icys-better-horses.reset_tab": "Reset Tab",

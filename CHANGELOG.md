@@ -2,30 +2,36 @@
 
 ## 1.2.0
 
-- **Freecam support**: lane assist now keeps steering and driving the horse while a freecam mod
+- **Freecam support:** Lane assist now keeps steering and moving your horse along the road while a freecam mod
   (such as [Freecam](https://modrinth.com/mod/freecam)) has detached the camera. Flying the camera with
-  W/A/S/D no longer counts as manual riding, so it does not trigger the manual-control yield, and lane
-  assist supplies the forward movement that Freecam's dummy player input normally masks (the horse keeps
-  moving and following the road instead of standing still under freecam).
-- Works generically with any freecam that detaches `Minecraft`'s camera entity from the player; Freecam's
-  "Control Player" mode is detected and still treated as real rider input. Halt stays halted, and the
-  synthetic forward drive is only applied while lane assist is steering or in rolling manual junction mode
-  with a selected gait gear; disarming or leaving freecam clears it immediately.
-- The HUD badge also ignores camera-only W/A/S/D presses while a freecam is active (no false "Capped" line).
-- Freecam is not a required dependency and none of its classes are compiled against.
+  W/A/S/D no longer hands control back or shows a false speed-cap badge, and the status badge shows
+  `Active · Freecam` / `Manual · Freecam` while driving in freecam. Freecam's "Control Player" mode still
+  behaves like normal riding, and halt stays stopped.
+- **Freecam speed fix:** Fixed an issue where entering freecam with auto-walk turned off could allow the horse
+  to run above your selected gear speed in multiplayer.
+- **New left-side Nudge HUD:**
+  - Newly learnt junction and bridge nudges now appear in a temporary badge on the left side of the hotbar
+    for a few seconds instead of the action bar, so they are no longer overwritten by speed/gait messages.
+  - Following a saved nudge now shows `Nudge Followed` with the decision taken (for example, `Left at 149, 51`
+    or `Bridge 100, 20 -> 120, 20`) in the same left-side badge.
+- **Dynamic hotbar-aware HUD positioning:** Both HUD badges now adapt automatically to wider hotbars, the
+  offhand slot, the hotbar attack indicator, and narrow screens so they stay outside the hotbar and never
+  overlap each other.
+- **HUD gear accuracy:** The status badge now stays aligned with your selected gear in multiplayer without
+  briefly flickering on gear changes.
+- **Default toggle key changed to `K`:** Avoids conflicting with vanilla Minecraft's Advancements key (`L`).
+  You can rebind it anytime in Controls.
 
-## 1.1.2.2
+## 1.1.3
 
-- Fixed a multiplayer sync race where `selectedGear` read Better Horses' synced `bh_getGaitGear()` entity data,
-  allowing an in-flight packet from `ensureServerGearCap` to re-trap halt at walk speed; it now reads
-  `HorseGearController.selectedGear` directly (checked against `gearedHorseId`, with a fallback to
-  `bh_getGaitGear()` if Better Horses internals ever change).
-- Moved the `MOVEMENT_SPEED` manual cap modifier update to `@At("HEAD")` of `AbstractHorse.getRiddenSpeed`
-  (and cleared it immediately when idle or halted) so shifting down to halt releases the cap on the very first
-  tick `W` is pressed instead of lagging one tick.
-- Fixed `BhGearTickMixin` clearing reverse gear (`-1` -> `0`) when auto-walk is off by applying pass-through
-  gear `0` directly instead of re-entering `HorseGearController.tick` with a fake `forward=true` (falling back
-  gracefully if Better Horses internals change).
+*(Previously tagged `v1.1.2.2`.)*
+
+- **Reliable halt + W full speed in multiplayer:** Shifting down from a gear to halt now reliably unlocks
+  full riding speed instead of occasionally getting stuck back at walk speed.
+- **Instant cap release on halt:** Pressing `W` right after shifting down to halt now responds at full speed
+  immediately with no brief walk-speed delay.
+- **Reverse gear preserved with auto-walk off:** Turning off auto-walk no longer clears reverse gear back to
+  halt.
 
 ## 1.1.2.1
 

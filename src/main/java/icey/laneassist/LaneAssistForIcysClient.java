@@ -21,7 +21,7 @@ public final class LaneAssistForIcysClient implements ClientModInitializer {
         LANE_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.lane-assist-for-icys-better-horses.toggle",
                 InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_L,
+                InputConstants.KEY_K,
                 category));
 
         MEMORY_KEY = KeyMappingHelper.registerKeyMapping(new KeyMapping(
