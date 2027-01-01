@@ -17,8 +17,10 @@ Jar *filenames* omit "for" (`archives_base_name`); the mod id and everything ins
 | **2.1.8** | Supported: `fabric.mod.json` declares `>=2.1.8`, and the APIs this add-on uses (`BhGears`, `IHorseData.bh_getGaitGear/bh_isFreeLook`, `BhHorseKind.managed`, `HorseGearController.shift`, `BhHorseSteering.riddenRotation`, `BhEquineGait.advanceFor`) are unchanged between 2.1.8 and 2.5.1 (verified by bytecode diff) |
 
 Mixin surfaces used: `BhHorseSteering.riddenRotation` (Better Horses, steering), `AbstractHorse.getRiddenSpeed`
-(vanilla, manual speed cap), `BhEquineGait.advanceFor` (Better Horses, gait animation). All mixins use
-`require = 0`, so a future rename degrades one feature instead of crashing.
+(vanilla, manual speed cap), `BhEquineGait.advanceFor` (Better Horses, gait animation),
+`HorseGearController.tick` (Better Horses, auto-walk suppression), `LocalPlayer.aiStep` (vanilla, freecam
+drive) and `ClientInput` (vanilla, freecam drive fields). All injected mixins use `require = 0`, so a future
+rename degrades one feature instead of crashing.
 
 ## Building the 26.4 variant
 
@@ -44,6 +46,7 @@ the HUD registration is dual-version safe in the committed sources, but the thre
 | Icy's Better Horses | yes | 2.1.8+ (2.5.1 tested) |
 | Icy's Lib | yes (through Better Horses) | matching your Better Horses build |
 | Mod Menu | no | optional settings screen |
+| Freecam (`freecam`) | no | optional soft compatibility: lane assist keeps driving while the camera is detached. Tested with Freecam 1.6.1 for 26.3; any freecam that detaches `Minecraft.getCameraEntity()` is handled generically, and Freecam's "Control Player" mode is detected by reflection |
 
 ## Loader support
 

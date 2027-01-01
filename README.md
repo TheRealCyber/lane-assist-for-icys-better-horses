@@ -25,6 +25,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 - **Manual W/A/S/D yield** - pressing `W`, `A`, `S` or `D` while lane assist is steering hands control straight back to you (`Manual control - lane assist yielded`), restores your gear and keeps lane assist armed. Release the keys and it re-engages once a lane is caught. An approach/commit junction is marked resolved when you take over, so it does not immediately grab the reins again.
 - **Gear speed cap for manual riding** - with `capManualSpeedToGear` on (default), manual `W/A/S/D` riding never exceeds the speed of the last selected gait gear: if you picked canter, holding `W` stays at canter instead of full vanilla speed - and the walk-cycle animation matches the capped gait instead of galloping in place. Works whether lane assist is armed or off (Gears tab).
 - **Keeps driving with chat/inventory/pause open** - opening chat, your inventory, or (in multiplayer) the Esc pause menu no longer stops lane following; the horse keeps going while you type or manage items (keys typed into those screens are ignored). Other screens still pause steering. In singleplayer, pausing freezes the world itself as usual.
+- **Works in freecam** - while a freecam mod (such as [Freecam](https://modrinth.com/mod/freecam)) has detached your camera, lane assist keeps steering and driving the horse. Flying the camera with W/A/S/D no longer counts as manual input, and the horse keeps moving along the lane instead of standing still. Freecam's "Control Player" mode is still treated as real rider input, and no freecam mod is required.
 - **HUD state badge** - a small badge next to the hotbar shows the lane assist state: `Armed` when ready, `Active` (green) while actually steering - with the current gear below it (e.g. `Trot`, `Gallop`) - `Manual` after a yield, or `Capped - canter` while manual speed is capped with lane assist off. Toggle in the Feedback tab.
 - **Settings screen** - with [Mod Menu](https://modrinth.com/mod/modmenu) installed, all options are available in a tabbed config screen (Overview, Junctions, Lane Keeping, Gears, Feedback). Every setting's title is always visible, a search box filters across all tabs, **Reset Tab** resets just one category, **Copy last scan** copies the latest junction scan line, and **Clear saved junctions** removes remembered junctions. Done saves, Cancel/Esc reverts.
 - **Speed-aware steering** - the turn rate is capped per gait, so a walk can pivot tightly and a gallop takes a wide line.
@@ -40,7 +41,7 @@ Better Horses turns the horse walk cycle into fixed-speed gears (walk, trot, can
 | Loader | Fabric Loader **0.19.5+** |
 | Java | **25+** |
 | Required | Fabric API, [Icy's Better Horses](https://modrinth.com/mod/icys-better-horses) **2.1.8+**, Icy's Lib |
-| Optional | Mod Menu (settings screen) |
+| Optional | Mod Menu (settings screen), Freecam (soft compatibility) |
 
 ## Installation
 

@@ -6,7 +6,9 @@
 		"AbstractHorseSpeedMixin",
 		"BhGaitAnimationMixin",
 		"BhGearTickMixin",
-		"BhHorseSteeringMixin"
+		"BhHorseSteeringMixin",
+		"ClientInputMixin",
+		"LocalPlayerInputMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

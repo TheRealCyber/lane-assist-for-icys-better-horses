@@ -46,6 +46,14 @@ Then, in a creative world:
   Pure Java with synthetic-grid tests in `IntersectionScannerTest`.
 - `path/ManualPathPolicy` - pure gating rules for "Path detected" while riding manually.
 - `GaitPolicy` - pure Dangerous Mode gear rules, manual speed-cap gear selection and gait names.
+- `FreecamPolicy` - pure rules for whether a detached camera owns the movement keys and when lane assist
+  should supply forward movement under freecam. Unit tested in `FreecamPolicyTest`.
+- `FreecamCompat` - optional reflection hook for Freecam's `isPlayerControlEnabled()`, guarded by
+  `FabricLoader.isModLoaded("freecam")`; no compile-time Freecam dependency.
+- `mixin/ClientInputMixin` - implements `ClientInputAccess` to write/clear a synthetic forward key press and
+  move vector on `ClientInput` while freecam owns the player's input.
+- `mixin/LocalPlayerInputMixin` - injects at `LocalPlayer.aiStep` after `ClientInput.tick()` and asks the
+  controller to apply (or clear) the freecam drive.
 - `path/LaneFollower` - yaw maths and per-gait turn limits. Pure Java.
 - `path/PathProbe` - block tag probing under the horse; surface and collision-top results are cached per
   `BlockState` (the scanner probes tens of thousands of cells per scan).
@@ -72,7 +80,8 @@ Then, in a creative world:
 - Every class/method that touches Better Horses is prefixed or named after the feature (`laneAssist$...` for
   mixin handlers).
 - Keep the pure logic free of Minecraft types so it stays unit-testable.
-- Both mixin handlers use `require = 0` so a Better Horses or vanilla update cannot crash the game - steering or
-  the manual speed cap simply degrades.
-- Unit tests cover the pure policy/scanner logic (`GaitPolicyTest`, `IntersectionScannerTest`, `LaneFollowerTest`,
-  `LanePathTest`). Run `./gradlew test` before building a release jar.
+- All injected mixins use `require = 0` so a Better Horses or vanilla update cannot crash the game -
+  steering, the manual speed cap, auto-walk suppression or freecam support simply degrades.
+- Unit tests cover the pure policy/scanner logic (`GaitPolicyTest`, `FreecamPolicyTest`,
+  `IntersectionScannerTest`, `LaneFollowerTest`, `LanePathTest`). Run `./gradlew test` before building a
+  release jar.
